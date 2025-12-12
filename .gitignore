@@ -1,0 +1,15 @@
+# Build artifacts
+Makefile
+mkmf.log
+*.o
+*.bundle
+*.bundle.dSYM/
+*.gem
+
+# Local helper scripts (not part of the gem)
+compile
+make
+pbcopy
+fix.patch
+fix.ppatch
+

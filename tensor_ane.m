@@ -1,5 +1,6 @@
-// The private ANE model and request sequence is adapted from Orion
-// (core/ane_runtime.m, revision 4dcc1c2a626c). See LICENSE-Orion.
+// Model loading and request evaluation are adapted from Orion by @mechramc
+// and contributors: https://github.com/mechramc/Orion/blob/4dcc1c2a626c9ee1f35576bd0b290d489db17d08/core/ane_runtime.m
+// Orion copyright (c) 2026 Murai Labs. See LICENSE-Orion for the MIT terms.
 #import "tensor_ane.h"
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>

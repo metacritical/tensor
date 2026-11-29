@@ -50,8 +50,8 @@ CPU products use Accelerate on macOS, OpenBLAS when detected on other
 platforms, or the portable C kernel. The `multiply` and `matmul` names share
 the same options. Both inputs must be rank 2 with matching floating point dtypes.
 
-The ANE path uses Orion's direct private API and IOSurface buffers. Both operands
-are runtime inputs. It accepts float32 tensors, computes in float16, and returns
+The ANE path uses Apple's private Neural Engine API and IOSurface buffers. Both
+operands are runtime inputs. It accepts float32 tensors, computes in float16, and returns
 float32 storage. Use the CPU for float64, exceptional values, or when tighter
 numeric agreement is needed. ANE requests may fail on unsupported macOS versions
 or shapes. Each dimension is limited to 2048 and rounded up internally. The
@@ -62,6 +62,15 @@ the default for small matrices and for portable scripts. No GPU is required.
 Configure with `ruby extconf.rb --disable-ane` to omit the ANE bridge. For a
 hardware test after building, run `TENSOR_REQUIRE_ANE=1 OMP_NUM_THREADS=1 ruby -I. test/test_tensor.rb`.
 The default suite also checks the error path when ANE is unavailable.
+
+### ANE credits
+
+Thanks to [@mechramc](https://github.com/mechramc) and the Orion contributors.
+TensorGem adapted Orion's private ANE model loading and request evaluation
+sequence from [`core/ane_runtime.m`](https://github.com/mechramc/Orion/blob/4dcc1c2a626c9ee1f35576bd0b290d489db17d08/core/ane_runtime.m).
+TensorGem adds its own matrix multiplication program, shape cache, and Ruby
+interface. Orion's MIT notice, which credits Murai Labs, is included in
+[LICENSE-Orion](LICENSE-Orion).
 
 ## N-D Tensor API
 

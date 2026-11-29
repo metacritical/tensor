@@ -1,6 +1,6 @@
 # Tensor Gem (Native Matrix/Tensor Extension)
 
-This repository provides a native Ruby extension for fast matrix/tensor operations, packaged as the `tensor` gem. It uses OpenMP for parallelism and can be linked against OpenBLAS for better numeric performance.
+This repository provides a native Ruby extension for fast matrix/tensor operations, packaged as the `tensor` gem. It runs matrix multiplication on CPU by default and can dispatch selected products to Apple Neural Engine (ANE) on Apple Silicon.
 
 ## Installation
 
@@ -9,7 +9,7 @@ This repository provides a native Ruby extension for fast matrix/tensor operatio
   - `make`
   - `gem build tensor.gemspec`
 - Install locally:
-  - `gem install tensor-0.1.0.gem`
+  - `gem install tensor-0.2.0.gem`
 
 In Ruby:
 
@@ -34,6 +34,35 @@ loss, grad = softmax.cross_entropy_loss([0, 1])
 - Supported dtypes for most math ops: `"float32"`, `"float64"`.
 - Integer dtypes (`"int16"`, `"int8"`) are supported for storage, indexing, and conversion, but many numeric operations will raise `ArgumentError` if used with integer matrices.
 
+## Matrix multiplication backends
+
+```ruby
+left = Tensor.from_arrays([[1, 2, 3], [4, 5, 6]], 32)
+right = Tensor.from_arrays([[2, 3], [4, 5], [6, 7]], 32)
+
+left.matmul(right)                # CPU, also available as backend: :cpu
+left.matmul(right, backend: :ane)  # Opt in on Apple Silicon
+Tensor.cpu_backend                 # :accelerate, :openblas, or :portable
+Tensor.ane_available?              # Whether the private runtime is available
+```
+
+CPU products use Accelerate on macOS, OpenBLAS when detected on other
+platforms, or the portable C kernel. The `multiply` and `matmul` names share
+the same options. Both inputs must be rank 2 with matching floating point dtypes.
+
+The ANE path uses Orion's direct private API and IOSurface buffers. Both operands
+are runtime inputs. It accepts float32 tensors, computes in float16, and returns
+float32 storage. Use the CPU for float64, exceptional values, or when tighter
+numeric agreement is needed. ANE requests may fail on unsupported macOS versions
+or shapes. Each dimension is limited to 2048 and rounded up internally. The
+process retains up to eight compiled shapes. Explicit ANE requests raise on
+failure, so a caller can choose when to retry on the CPU. The CPU path remains
+the default for small matrices and for portable scripts. No GPU is required.
+
+Configure with `ruby extconf.rb --disable-ane` to omit the ANE bridge. For a
+hardware test after building, run `TENSOR_REQUIRE_ANE=1 OMP_NUM_THREADS=1 ruby -I. test/test_tensor.rb`.
+The default suite also checks the error path when ANE is unavailable.
+
 ## N-D Tensor API
 
 - Create tensors by shape:
@@ -50,7 +79,7 @@ For now, higher-order tensors primarily support storage, indexing, and conversio
 ## Single- vs Multi-threaded Execution (OpenMP)
 
 - The C code uses OpenMP (`#pragma omp parallel for`) for:
-  - Matrix multiplication (`multiply` / `matmul`)
+  - Portable matrix multiplication (`multiply` / `matmul`)
   - Element-wise ops (`subtract`, `hadamard`, `scale`, ReLU, ReLU grad)
   - Cross-entropy loss and gradient
 - The number of threads is chosen as:
@@ -79,12 +108,12 @@ Note: the extension currently runs heavy OpenMP regions under Ruby’s Global VM
   - Linux: `gcc`, `make`, and standard build tools.
 - Optional but recommended:
   - OpenMP runtime (`libomp` on macOS, `libgomp`/`libomp` on Linux) for multi-threaded kernels.
-  - OpenBLAS for potential BLAS-level optimizations.
+  - OpenBLAS for CPU matrix multiplication on platforms without Accelerate.
 
 On macOS with Homebrew:
 
 ```bash
-brew install libomp openblas
+brew install libomp
 ```
 
-The `extconf.rb` script will auto-detect these libraries via `pkg-config` and common Homebrew paths. If they are missing, the gem will still attempt to build, but some optimizations (OpenMP/BLAS) may be disabled.
+The extension uses the macOS system Accelerate framework without an OpenBLAS dependency. Linux builds can pick up OpenBLAS via `pkg-config` or `OPENBLAS_DIR`.

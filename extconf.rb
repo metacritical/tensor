@@ -62,9 +62,8 @@ if is_apple_clang
   if Dir.exist?(libomp_prefix)
     $INCFLAGS << " -I#{libomp_prefix}/include"
     $LDFLAGS << " -L#{libomp_prefix}/lib"
-    $CFLAGS << " -Xpreprocessor -fopenmp"
-    $LDFLAGS << " -lomp"
     openmp_enabled = have_library('omp')
+    $CFLAGS << " -Xpreprocessor -fopenmp" if openmp_enabled
     puts "LLVM OpenMP support #{openmp_enabled ? 'enabled' : 'not found'}"
     unless openmp_enabled
       puts "To enable: brew install libomp"
@@ -89,50 +88,10 @@ else
   end
 end
 
-# Optional OpenBLAS support
-openblas_include_path = nil
-openblas_lib_path     = nil
-
-explicit_openblas = ENV['OPENBLAS_DIR']
-if explicit_openblas && Dir.exist?(explicit_openblas)
-  openblas_root = explicit_openblas
-elsif on_macos
-  openblas_versions = Dir.glob("/opt/homebrew/Cellar/openblas/*").sort
-  openblas_root = openblas_versions.last
-else
-  openblas_root = nil
-end
-
-if openblas_root && Dir.exist?(openblas_root)
-  openblas_include_path = File.join(openblas_root, "include")
-  openblas_lib_path     = File.join(openblas_root, "lib")
-  $INCFLAGS << " -I#{openblas_include_path}"
-  $LDFLAGS << " -L#{openblas_lib_path}"
-  $LIBPATH << openblas_lib_path
-  puts "Using OpenBLAS from #{openblas_root}"
-elsif explicit_openblas
-  puts "OPENBLAS_DIR=#{explicit_openblas} was set but does not exist; ignoring."
-end
-
-# Check for BLAS support using pkg-config (cross-platform)
-puts "Checking for BLAS (OpenBLAS) support..."
-if pkg_config("openblas")
-  puts "BLAS support found via pkg-config! Enabling BLAS optimizations."
-elsif openblas_lib_path && Dir.exist?(openblas_lib_path)
-  puts "pkg-config failed to find OpenBLAS. Using manual configuration from #{openblas_lib_path}."
-  $LDFLAGS << " -lopenblas"
-else
-  puts "OpenBLAS not found. Continuing without BLAS-specific optimizations."
-  if on_linux
-    puts "On Debian/Ubuntu: sudo apt-get install libopenblas-dev"
-    puts "On Fedora/RHEL:   sudo dnf install openblas-devel"
-  end
-  puts "Or set OPENBLAS_DIR to your OpenBLAS installation root (with include/ and lib/)."
-end
-
-# Clean up incompatible OpenMP flags from pkg-config when using Apple's clang
-if is_apple_clang
-  $CFLAGS = $CFLAGS.to_s.gsub(/\s-fopenmp\b/, "")
+# Accelerate is the CPU BLAS on macOS. Look for OpenBLAS elsewhere.
+unless on_macos
+  dir_config('openblas', ENV['OPENBLAS_DIR'])
+  pkg_config('openblas')
 end
 
 # Check for math library
@@ -149,7 +108,7 @@ elsif is_arm && have_header('arm_neon.h')
     $CFLAGS << " -DHAVE_ARM_NEON_H"
     puts "ARM NEON support found on macOS! Enabling NEON optimizations."
   else
-    $CFLAGS << " -DHAVE_ARM_NEON_H -mfpu=neon"
+    $CFLAGS << " -DHAVE_ARM_NEON_H"
     puts "ARM NEON support found! Enabling NEON optimizations."
   end
   $defs << "-DHAVE_ARM_NEON_H"
@@ -181,6 +140,21 @@ puts "CFLAGS: #{$CFLAGS}"
 puts "LDFLAGS: #{$LDFLAGS}"
 puts "INCFLAGS: #{$INCFLAGS}"
 puts "Definitions: #{$defs.join(' ')}"
+
+# Use the system CPU BLAS on macOS. Compile the optional ANE bridge only on arm64.
+$srcs = ['ruby_matrix.c']
+if on_macos
+  $LDFLAGS << " -framework Accelerate"
+  $defs << "-DTENSOR_ACCELERATE"
+  if is_arm && enable_config('ane', true)
+    $srcs << 'tensor_ane.m'
+    $CFLAGS << " -fobjc-arc"
+    $LDFLAGS << " -framework Foundation -framework IOSurface"
+    $defs << "-DTENSOR_ANE"
+  end
+elsif have_header('cblas.h') && have_library('openblas', 'cblas_sgemm')
+  $defs << "-DTENSOR_OPENBLAS"
+end
 
 # Create the makefile for the native extension (tensor_ext)
 create_makefile('tensor_ext')

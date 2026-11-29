@@ -112,6 +112,47 @@ def test_nd_from_array_roundtrip
   assert_equal nested, t.to_a
 end
 
+def test_rectangular_cpu_matmul
+  [32, 64].each do |dtype|
+    left = Tensor.from_arrays([[1, 2, 3], [4, 5, 6]], dtype)
+    right = Tensor.from_arrays([[2, 3], [4, 5], [6, 7]], dtype)
+    expected = [[28.0, 34.0], [64.0, 79.0]]
+    assert_equal expected, left.matmul(right, backend: :cpu).to_a
+    assert_equal expected, left.multiply(right).to_a
+    assert_raises(ArgumentError) { left.matmul(right, backend: :gpu) }
+  end
+end
+
+def test_matmul_rejects_non_matrix_operands
+  left = Tensor.zeros(shape: [2, 2, 2], dtype: "float32")
+  assert_raises(ArgumentError) { left.matmul(left) }
+  assert_raises(TypeError) { left.matmul([]) }
+end
+
+def test_native_ane_matmul
+  unless Tensor.ane_available?
+    assert(ENV["TENSOR_REQUIRE_ANE"] != "1", "ANE runtime unavailable")
+    m = Tensor.from_arrays([[1]], 32)
+    assert_raises(RuntimeError) { m.matmul(m, backend: :ane) }
+    return
+  end
+
+  rng = Random.new(42)
+  left = Tensor.build(97, 145, dtype: "float32") { rng.rand(-0.5..0.5) }
+  2.times do
+    # Change the right operand to verify that cached programs use runtime inputs.
+    right = Tensor.build(145, 161, dtype: "float32") { rng.rand(-0.5..0.5) }
+    cpu = left.matmul(right, backend: :cpu).to_a.flatten
+    ane = left.matmul(right, backend: :ane).to_a.flatten
+    cpu.zip(ane).each { |expected, actual| assert_in_delta expected, actual, 0.003 }
+  end
+
+  double = Tensor.from_arrays([[1]], 64)
+  assert_raises(RuntimeError) { double.matmul(double, backend: :ane) }
+  out_of_range = Tensor.from_arrays([[Float::INFINITY]], 32)
+  assert_raises(RuntimeError) { out_of_range.matmul(out_of_range, backend: :ane) }
+end
+
 tests = (methods + private_methods).grep(/^test_/)
 failures = []
 

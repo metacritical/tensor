@@ -3,6 +3,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <limits.h>
+#include <stdbool.h>
+
+#if defined(TENSOR_ACCELERATE)
+#include <Accelerate/Accelerate.h>
+#elif defined(TENSOR_OPENBLAS)
+#include <cblas.h>
+#endif
+
+#ifdef TENSOR_ANE
+#include "tensor_ane.h"
+#endif
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -96,6 +108,10 @@ Matrix *matrix_new(size_t rows, size_t cols, DataType dtype) {
         rb_raise(rb_eArgError, "Rows and columns must be greater than zero");
     }
 
+    if (rows > SIZE_MAX / cols) {
+        rb_raise(rb_eRangeError, "Matrix element count overflows size_t");
+    }
+
     Matrix *matrix = malloc(sizeof(Matrix));
     if (!matrix) {
         rb_raise(rb_eNoMemError, "Failed to allocate memory for matrix");
@@ -146,8 +162,11 @@ void matrix_free(Matrix *matrix) {
     }
 }
 
-// Matrix multiplication with OpenMP
-Matrix *matrix_multiply(const Matrix *a, const Matrix *b) {
+// Matrix multiplication with CPU BLAS or the portable OpenMP/scalar kernel.
+static Matrix *matrix_multiply(const Matrix *a, const Matrix *b, bool use_ane) {
+    if (a->rank != 2 || b->rank != 2) {
+        rb_raise(rb_eArgError, "matmul requires two rank-2 tensors");
+    }
     if (a->cols != b->rows || a->dtype != b->dtype) {
         rb_raise(rb_eArgError, "Incompatible matrix dimensions or data types");
     }
@@ -157,6 +176,30 @@ Matrix *matrix_multiply(const Matrix *a, const Matrix *b) {
     }
 
     Matrix *result = matrix_new(a->rows, b->cols, a->dtype);
+    if (use_ane) {
+        const char *error = "ANE backend was not built. Use backend: :cpu";
+#ifdef TENSOR_ANE
+        error = a->dtype == DTYPE_FLOAT32
+            ? tensor_ane_matmul(a->data, b->data, result->data, a->rows, a->cols, b->cols)
+            : "ANE matmul requires float32 tensors (float16 computation)";
+#endif
+        if (!error) return result;
+        matrix_free(result);
+        rb_raise(rb_eRuntimeError, "%s", error);
+    }
+#if defined(TENSOR_ACCELERATE) || defined(TENSOR_OPENBLAS)
+    if (a->rows <= INT_MAX && a->cols <= INT_MAX && b->cols <= INT_MAX) {
+        int rows = (int)a->rows, inner = (int)a->cols, columns = (int)b->cols;
+        if (a->dtype == DTYPE_FLOAT64) {
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, columns, inner,
+                        1.0, a->data, inner, b->data, columns, 0.0, result->data, columns);
+        } else {
+            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, rows, columns, inner,
+                        1.0f, a->data, inner, b->data, columns, 0.0f, result->data, columns);
+        }
+        return result;
+    }
+#endif
     size_t num_threads = get_num_threads();
 
     if (a->dtype == DTYPE_FLOAT64) {
@@ -578,13 +621,46 @@ VALUE rb_matrix_set_element(int argc, VALUE *argv, VALUE self) {
 }
 
 // Ruby method for matrix multiplication
-VALUE rb_matrix_multiply(VALUE self, VALUE other) {
+static VALUE rb_matrix_multiply(int argc, VALUE *argv, VALUE self) {
+    VALUE other, options;
+    rb_scan_args(argc, argv, "1:", &other, &options);
+    bool use_ane = false;
+    if (!NIL_P(options)) {
+        ID keys[] = { rb_intern("backend") };
+        VALUE backend;
+        rb_get_kwargs(options, keys, 0, 1, &backend);
+        use_ane = backend == ID2SYM(rb_intern("ane"));
+        if (!use_ane && backend != Qundef && backend != ID2SYM(rb_intern("cpu"))) {
+            rb_raise(rb_eArgError, "backend must be :cpu or :ane");
+        }
+    }
+    if (!rb_obj_is_kind_of(other, rb_tensor_class)) {
+        rb_raise(rb_eTypeError, "matmul requires a Tensor operand");
+    }
     Matrix *a, *b;
     Data_Get_Struct(self, Matrix, a);
     Data_Get_Struct(other, Matrix, b);
 
-    Matrix *result = matrix_multiply(a, b);
+    Matrix *result = matrix_multiply(a, b, use_ane);
     return Data_Wrap_Struct(rb_tensor_class, NULL, matrix_free, result);
+}
+
+static VALUE rb_tensor_ane_available(VALUE klass) {
+#ifdef TENSOR_ANE
+    return tensor_ane_available() ? Qtrue : Qfalse;
+#else
+    return Qfalse;
+#endif
+}
+
+static VALUE rb_tensor_cpu_backend(VALUE klass) {
+#if defined(TENSOR_ACCELERATE)
+    return ID2SYM(rb_intern("accelerate"));
+#elif defined(TENSOR_OPENBLAS)
+    return ID2SYM(rb_intern("openblas"));
+#else
+    return ID2SYM(rb_intern("portable"));
+#endif
 }
 
 // Ruby method for matrix subtraction
@@ -1340,9 +1416,12 @@ void Init_tensor_ext() {
     rb_define_singleton_method(rb_tensor_class, "zeros", rb_tensor_zeros, -1);
     rb_define_singleton_method(rb_tensor_class, "from_array", rb_tensor_from_array, -1);
 
+    rb_define_singleton_method(rb_tensor_class, "ane_available?", rb_tensor_ane_available, 0);
+    rb_define_singleton_method(rb_tensor_class, "cpu_backend", rb_tensor_cpu_backend, 0);
+
     // Instance Methods
     rb_define_method(rb_tensor_class, "initialize", rb_matrix_initialize, -1);
-    rb_define_method(rb_tensor_class, "multiply", rb_matrix_multiply, 1);
+    rb_define_method(rb_tensor_class, "multiply", rb_matrix_multiply, -1);
     rb_define_method(rb_tensor_class, "subtract", rb_matrix_subtract, 1);
     rb_define_method(rb_tensor_class, "relu", rb_matrix_relu, 0);
     rb_define_method(rb_tensor_class, "relu_grad", rb_matrix_relu_grad, 0);

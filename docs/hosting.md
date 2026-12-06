@@ -1,6 +1,6 @@
 # TensorRB project site
 
-The site in `docs/` is a standalone static site. No package manager, site generator, or build step is required to serve it. If editing `compatibility.md` or `numpy-audit.md`, refresh the committed HTML with `python3 scripts/render_audits.py` (Pandoc required only for that step). The start page gives a RubyGems quick start; the API reference documents the current gem version.
+The site in `docs/` is a standalone static site. No package manager, site generator, or build step is required to serve it. If editing the Markdown sources for compatibility, NumPy, tensors and collections, or integrations, refresh the committed HTML with `python3 scripts/render_audits.py` (Pandoc required only for that step). The start page gives a RubyGems quick start; the API reference documents the current gem version.
 
 ## Preview
 

@@ -28,6 +28,36 @@ class Tensor
     end
   end
 
+  alias_method :tensor_axis_slice, :slice
+  private :tensor_axis_slice
+
+  # Array-style slicing makes an owned vector. Named axes still request views.
+  def slice(*indices, **options)
+    return tensor_axis_slice(**options) if indices.empty?
+    raise ArgumentError, "slice accepts either positional indices or axis keywords" unless options.empty?
+    raise ArgumentError, "positional slice requires a rank-one tensor" unless ndim == 1
+
+    self[*indices]
+  end
+
+  # Preserve the fast no-argument and axis-aware native paths. When the caller
+  # supplies a Ruby initial value, count, or block, use Enumerable itself.
+  %i[sum min max].each do |operation|
+    native_name = :"tensor_native_#{operation}"
+    ruby_method = Enumerable.instance_method(operation)
+    alias_method native_name, operation
+    private native_name
+    define_method(operation) do |*arguments, **options, &block|
+      if arguments.empty? && !block
+        send(native_name, **options)
+      elsif options.empty?
+        ruby_method.bind_call(self, *arguments, &block)
+      else
+        raise ArgumentError, "cannot combine Ruby collection arguments or a block with tensor reduction keywords"
+      end
+    end
+  end
+
   def at(index)
     raise ArgumentError, "at requires a rank-one tensor" unless rank == 1
     self[array_compat_integer(index)]

@@ -562,6 +562,13 @@ VALUE matrix_to_a(const Matrix *matrix) {
 
 // Ruby method bindings
 VALUE rb_tensor_class = Qnil;
+static ID tensor_source_range_id;
+
+static void tensor_clear_source_range(VALUE tensor) {
+    if (!NIL_P(rb_ivar_get(tensor, tensor_source_range_id))) {
+        rb_ivar_set(tensor, tensor_source_range_id, Qnil);
+    }
+}
 
 static DataType tensor_parse_dtype(VALUE value, DataType fallback) {
     if (NIL_P(value)) return fallback;
@@ -608,6 +615,7 @@ VALUE rb_matrix_initialize(int argc, VALUE *argv, VALUE self) {
     TypedData_Get_Struct(self, Matrix, &tensor_data_type, destination);
     tensor_check_writable(self, destination);
     Matrix *replacement = matrix_new(row_count, column_count, dtype);
+    tensor_clear_source_range(self);
     tensor_replace(destination, replacement);
     return self;
 }
@@ -621,6 +629,9 @@ static VALUE rb_tensor_initialize_copy(VALUE self, VALUE other) {
     tensor_check_writable(self, destination);
     Matrix *replacement = tensor_new_with_shape(source->rank, source->dims, source->dtype);
     tensor_copy_logical(replacement, source);
+    if (rb_ivar_get(self, tensor_source_range_id) != rb_ivar_get(other, tensor_source_range_id)) {
+        tensor_clear_source_range(self);
+    }
     tensor_replace(destination, replacement);
     return self;
 }
@@ -971,6 +982,7 @@ VALUE rb_matrix_set_element(int argc, VALUE *argv, VALUE self) {
     if (tensor->dtype != dtype) rb_raise(rb_eArgError, "Tensor dtype changed during assignment");
     size_t index = tensor_flat_index(tensor, argc - 1, argv);
     if (dtype == DTYPE_INT16 || dtype == DTYPE_INT8) tensor_check_integer_cast(number, dtype);
+    tensor_clear_source_range(self);
     tensor_store_number(tensor, index, number);
     return Qnil;
 }
@@ -1225,6 +1237,7 @@ static VALUE rb_matrix_relu_bang(VALUE self) {
     matrix = tensor_get(self);
     tensor_check_writable(self, matrix);
     matrix_relu(matrix);
+    tensor_clear_source_range(self);
     return self;
 }
 
@@ -2522,6 +2535,7 @@ RUBY_FUNC_EXPORTED const tensor_rb_api_v1 *tensor_rb_get_api(uint32_t version) {
 void Init_tensor_ext() {
     // Tensor does not replace the standard Ruby Matrix or Vector classes.
     rb_tensor_class = rb_define_class("Tensor", rb_cObject);
+    tensor_source_range_id = rb_intern("@tensor_source_range");
     rb_define_alloc_func(rb_tensor_class, rb_matrix_allocate);
     device_cpu = ID2SYM(rb_intern("cpu"));
     device_metal = ID2SYM(rb_intern("metal"));

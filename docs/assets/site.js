@@ -8,7 +8,8 @@
     shell: new Set('cd echo export gem git make mkdir ruby bundle rake cat'.split(' '))
   };
   function languageFor(code) {
-    const explicit = code.dataset.language || code.className.match(/(?:^|\s)(?:language|lang)-(ruby|shell|bash|sh|c)(?=\s|$)/)?.[1];
+    const annotation = /(?:^|\s)(?:(?:language|lang)-)?(ruby|shell|bash|sh|c)(?=\s|$)/;
+    const explicit = code.dataset.language || code.className.match(annotation)?.[1] || code.parentElement.className.match(annotation)?.[1];
     if (explicit) return /^(?:bash|sh)$/.test(explicit) ? 'shell' : explicit;
     const source = code.textContent.trimStart();
     if (source.startsWith('#include ') || code.closest('main')?.querySelector('h1')?.textContent.includes('C API')) return 'c';

@@ -17,7 +17,7 @@ batch  = Tensor.ones([2, 3, 4, 5])       # rank 4
 Tensor[[7]].shape                        # =&gt; [1, 1]
 Tensor.ones(5).shape                      # =&gt; [5]
 Tensor.zeros([2, 0, 3]).size             # =&gt; 0</code></pre></div><p class="note">Use <code>Tensor.array([1, 2])</code> for a single nested Ruby array to become a vector. Scalar <code>to_a</code> returns its number, not an array.</p></section>
-<section class="api-group" id="coordinates"><span class="tag">02 / construction</span><h2>Generate from coordinates.</h2><p class="muted">A block sees one coordinate per axis. This mirrors Ruby's <code>Array.new(size) { |index| … }</code> and avoids assembling a large nested array first.</p><div class="snippet"><pre><code class="language-ruby">grid = Tensor.generate([2, 3]) do |row, column|
+<section class="api-group" id="coordinates"><span class="tag">02 / construction</span><h2>Generate from coordinates.</h2><p class="muted">A block sees one coordinate per axis. This mirrors Ruby's <code>Array.new(size) { |index| … }</code> and avoids assembling a large nested array first.</p><div class="snippet"><pre><code class="language-ruby">grid = Tensor.build([2, 3]) do |row, column|
   row * 10 + column
 end
 grid.to_a
@@ -25,7 +25,13 @@ grid.to_a
 
 grid[1, 2]                               # =&gt; 12.0
 Tensor.linspace(0, 1, 5).to_a            # =&gt; [0.0, 0.25, 0.5, 0.75, 1.0]
-Tensor.arange(0, 6, 2).to_a              # =&gt; [0.0, 2.0, 4.0]</code></pre></div><p class="note">These examples use default float32; request <code>dtype: :float64</code> when the extra precision matters.</p></section>
+
+# Lexical opt-in: put `using` at top level, not inside a method.
+require "tensor/conversions"
+using Tensor::Conversions
+1.step(6, 2).to_tensor.to_a               # =&gt; [1.0, 3.0, 5.0]
+(0...6).step(2).to_tensor.to_a            # =&gt; [0.0, 2.0, 4.0]
+Tensor[0..6].step(2).to_a                 # =&gt; [0.0, 2.0, 4.0, 6.0]</code></pre></div><p class="note">Ruby's <code>...</code> excludes the end, while <code>..</code> includes it if reached by the step. Both endpoints must be finite real values; descending ranges need a negative <code>.step(n)</code>, e.g. <code>Tensor[6..0].step(-2)</code>. The opt-in lexical <code>using Tensor::Conversions</code> lets Ruby's own <code>Numeric#step</code> and <code>Range#step</code> chains end in <code>.to_tensor</code>; put <code>using</code> at top level or in a module/class body, not inside a method. <code>require</code> alone does not monkeypatch core Ruby classes. Without the refinement, <code>Tensor[range]</code> is already a tensor and <code>.step</code> resamples its original Range. Finite bounds/steps are required; both forms default to float32 unless a dtype is requested.</p><p class="note">Other supported refined inputs include numeric scalars, Arrays, Matrix/Vector (default float64), and MRI arithmetic sequences; arbitrary Enumerators are not converted. See the <a href="api.html#conversions">conversion API</a> for examples.</p></section>
 <section class="api-group" id="views"><span class="tag">03 / layout</span><h2>See the same data differently.</h2><p class="muted"><code>slice</code> and <code>permute</code> return read-only views. They keep storage alive, and they observe a writable base's changes. <code>reshape</code>, <code>flatten</code>, <code>transpose</code>, and <code>dup</code> return independent copies.</p><div class="snippet"><pre><code class="language-ruby">base = Tensor[[1, 2, 3], [4, 5, 6]]
 view = base.slice(axis: 1, start: 1, length: 2)
 view.shape                               # =&gt; [2, 2]
@@ -46,6 +52,8 @@ scores.mean(axis: 1, keepdims: true).shape # =&gt; [2, 1]</code></pre></div><p c
 <section class="api-group" id="collections"><span class="tag">05 / Ruby collections</span><h2>Come back to Ruby at the edge.</h2><p class="muted">Use <code>each</code> and Enumerable for small Ruby-side inspection in logical row-major order, and <code>to_a</code> when you intentionally want nested Ruby arrays. Keep large numerical work in Tensor kernels.</p><div class="snippet"><pre><code class="language-ruby">values = Tensor[[1, 2], [3, 4]]
 values.each.to_a                         # =&gt; [1.0, 2.0, 3.0, 4.0]
 values.first(2)                          # =&gt; [1.0, 2.0]
+values.sum { |n| n * n }                 # =&gt; 30.0
+Tensor[1, 2, 3].slice(1..2).to_a          # =&gt; [2.0, 3.0]
 values.to_a.flatten.map { |n| n.to_i }   # =&gt; [1, 2, 3, 4]
 Tensor.array([1, 2, 3]).to_a             # =&gt; [1.0, 2.0, 3.0]</code></pre></div></section>
 <section class="api-group" id="least-squares"><span class="tag">06 / applied math</span><h2>Fit a line with linear algebra.</h2><p class="muted">A tiny dataset follows <code>y = 1 + 2x</code>. Add an intercept column, form the normal equations, and solve. This is an instructional toy; normal equations can magnify conditioning errors. For real data, favor a validated QR-based least-squares procedure when available rather than this shortcut.</p><div class="snippet"><pre><code class="language-ruby">require "tensor"
@@ -86,7 +94,7 @@ held_out = Tensor[[5, 8], dtype: :float64]
 mean = train.mean(axis: 0)
 scale = train.stddev(axis: 0).map_values { |x| x.zero? ? 1.0 : x }
 ((held_out - mean) / scale).to_a # =&gt; [[3.0, 0.0]]</code></pre></div><p class="note">This is an explicit Ruby workflow, not a <code>StandardScaler</code> estimator or a cross-validation utility.</p></section>
-<section class="api-group" id="selection"><span class="tag">11 / indexing</span><h2>Pick a sample or gather a batch.</h2><p>A single axis index drops that axis and shares a read-only view. A list of indices keeps the axis and makes a writable copy. Both work when samples have more than two axes.</p><div class="snippet"><pre><code class="language-ruby">samples = Tensor.generate([3, 2, 2]) { |batch, row, col| batch * 10 + row * 2 + col }
+<section class="api-group" id="selection"><span class="tag">11 / indexing</span><h2>Pick a sample or gather a batch.</h2><p>A single axis index drops that axis and shares a read-only view. A list of indices keeps the axis and makes a writable copy. Both work when samples have more than two axes.</p><div class="snippet"><pre><code class="language-ruby">samples = Tensor.build([3, 2, 2]) { |batch, row, col| batch * 10 + row * 2 + col }
 samples.select_axis(1).shape  # =&gt; [2, 2]
 samples.gather([2, 0, 2]).to_a
 # =&gt; [[[20.0, 21.0], [22.0, 23.0]],
@@ -116,5 +124,5 @@ threshold = (negative.map(&amp;:first).max + positive.map(&amp;:first).min) / 2.
 predicted = Tensor.where(features.gather(test_ids).ge(threshold), 1, 0)
 accuracy = predicted.eq(labels.gather(test_ids)).count(true).fdiv(test_ids.length)
 accuracy # =&gt; 1.0</code></pre></div><p class="note">With real data, use a split that respects class balance, repeated subjects, or time ordering as appropriate. Do not tune the threshold on the test set.</p></section>
-<section class="api-group" id="next"><span class="tag">More to explore</span><h2>Keep the boundary clear.</h2><p class="muted">For full method signatures, use the <a href="api.html">Ruby API reference</a>. Migrating from NumPy? Start with the <a href="numpy.html">NumPy guide</a>. Native extension authors can read the <a href="c-api.html">C API</a>. See the <a href="compatibility.html">Ruby compatibility ledger</a> for method-by-method boundaries.</p><div class="callout"><strong>What these lessons do not promise:</strong> sklearn estimators, model export, GPU-resident arrays, arbitrary NumPy ufuncs, or exact Rational arithmetic inside native Tensor storage. Ruby's standard <code>Matrix</code> remains separate.</div></section>
+<section class="api-group" id="next"><span class="tag">More to explore</span><h2>Keep the boundary clear.</h2><p class="muted">For full method signatures, use the <a href="api.html">Ruby API reference</a>. Migrating from NumPy? Start with the <a href="numpy.html">NumPy guide</a>. Native extension authors can read the <a href="c-api.html">C API</a>. Continue with <a href="tensors-and-collections.html">Tensors and Ruby Collections</a> or <a href="integrations.html">Integrations and File Formats</a>.</p><div class="callout"><strong>What these lessons do not promise:</strong> sklearn estimators, model export, GPU-resident arrays, arbitrary NumPy ufuncs, or exact Rational arithmetic inside native Tensor storage. Ruby's standard <code>Matrix</code> remains separate.</div></section>
 </div></div></main><footer class="wrap footer"><div>TensorRB · Learn by building small, truthful Ruby examples.</div><div class="footer-links"><a href="index.html">Overview</a><a href="api.html">API reference</a><a href="https://github.com/metacritical/tensor">Source ↗</a></div></footer></body></html>

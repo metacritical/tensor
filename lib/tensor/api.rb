@@ -1,8 +1,13 @@
 # The Ruby-facing convenience layer. Shape and arithmetic still use native storage.
 class Tensor
   class << self
-    # Each argument is one element on the outer axis, just like Array[].
+    # A sole Range constructs a vector; otherwise each argument is one element
+    # on the outer axis, just like Array[].
     def [](*values, dtype: :float32)
+      if values.length == 1 && values.first.is_a?(Range)
+        return range_tensor(values.first, 1, dtype)
+      end
+
       array(values, dtype: dtype)
     end
 
@@ -14,6 +19,16 @@ class Tensor
       raise TypeError, "Expected a real numeric scalar" unless real_numeric?(value)
 
       array(value, dtype: dtype)
+    end
+
+    alias_method :build_matrix, :build
+    private :build_matrix
+
+    # Follow Matrix.build for block construction, with a shape for any rank.
+    def build(*dimensions, **options, &block)
+      return generate(dimensions.first, **options, &block) if dimensions.length == 1
+
+      build_matrix(*dimensions, **options, &block)
     end
 
     def ones(shape, dtype: :float32)
@@ -82,9 +97,61 @@ class Tensor
 
     private
 
+    # Materialize Ruby's numeric Range#step in a rank-one tensor.
+    def range_tensor(range, step, dtype)
+      unless [range.begin, range.end, step].all? { |value| real_numeric?(value) && value.finite? }
+        raise ArgumentError, "Range construction requires finite real endpoints and step"
+      end
+      raise ArgumentError, "Range step must be nonzero" if step.zero?
+
+      result = sequence_tensor(range.step(step), dtype)
+      result.instance_variable_set(:@tensor_source_range, range)
+      result
+    end
+
+    # Fill native storage without an intermediate Ruby Array.
+    def sequence_tensor(sequence, dtype)
+      if sequence.begin.nil? || sequence.end.nil?
+        raise RangeError, "Sequence must have both endpoints to materialize as a tensor"
+      end
+      unless [sequence.begin, sequence.end, sequence.step].all? { |value| real_numeric?(value) && value.finite? }
+        raise ArgumentError, "Sequence requires finite real endpoints and step"
+      end
+      count = sequence.size
+      unless count.is_a?(Integer) && count >= 0
+        raise RangeError, "Sequence must have a finite size to materialize as a tensor"
+      end
+      result = zeros(count, dtype: dtype)
+      filled = 0
+      sequence.each do |value|
+        result[filled] = value
+        filled += 1
+      end
+      raise ArgumentError, "Sequence size changed during conversion" unless filled == count
+      result
+    end
+
     def real_numeric?(value)
       value.is_a?(Numeric) && value.real?
     end
+  end
+
+  # Resample the originating Range, rather than skipping elements of storage.
+  def step(amount = 1)
+    unless @tensor_source_range
+      raise ArgumentError, "step requires an unmodified tensor constructed with Tensor[range]"
+    end
+
+    sampled = self.class.send(:range_tensor, @tensor_source_range, amount, dtype)
+    return sampled unless block_given?
+
+    sampled.each { |value| yield value }
+    self
+  end
+
+  # No dtype request means no allocation or loss of view metadata.
+  def to_tensor(dtype: nil)
+    dtype.nil? ? self : to_dtype(dtype)
   end
 
   def empty?

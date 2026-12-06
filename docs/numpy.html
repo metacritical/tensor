@@ -9,8 +9,14 @@ Tensor.ones(5, dtype: :float64) # Match NumPy precision explicitly
 Tensor.zeros([2, 3, 4])         # Rank three
 Tensor.scalar(2)               # Rank zero
 Tensor[[1, 2], [3, 4]]         # Ruby literal for a rank-two tensor
-Tensor.generate([2, 3]) { |row, col| row * 10 + col }</code></pre><p>For a fixed number of evenly spaced samples, use <code>Tensor.linspace(0, 1, 5)</code>. For a half-open stepped interval, use <code>Tensor.arange(0, 8, 2)</code>; ordinary Ruby ranges also work when a sequence doesn't need tensor storage.</p></article>
-<article class="api-item"><h3>Shape, views, and axes</h3><pre><code class="language-ruby">x = Tensor.arange(24).reshape(2, 3, 4)
+Tensor.build([2, 3]) { |row, col| row * 10 + col }
+
+require "tensor/conversions"
+using Tensor::Conversions # at top level or in a module/class body
+(0...8).step(2).to_tensor.to_a # =&gt; [0.0, 2.0, 4.0, 6.0]
+(0..8).step(2).to_tensor.to_a  # =&gt; [0.0, 2.0, 4.0, 6.0, 8.0]
+Tensor[0...8].step(2)         # Works without refinement</code></pre><p>For a fixed number of evenly spaced samples, use <code>Tensor.linspace(0, 1, 5)</code>. Ruby <code>...</code> excludes its endpoint and <code>..</code> includes it when reached by the step. Both endpoints and step must be finite real values; a descending range needs an explicit negative step, e.g. <code>Tensor[6..0].step(-2)</code>. The Ruby-first optional form is <code>require "tensor/conversions"; using Tensor::Conversions</code>, then <code>1.step(10, 2).to_tensor</code> or <code>(1..10).step(2).to_tensor</code>. Loading alone never monkeypatches core Ruby classes; the refinement is lexical, and conversion accepts only finite materializable numeric sequences, not arbitrary Enumerators. Numeric scalars, arrays and ranges default to float32; Matrix/Vector default to float64. <code>Tensor.convert(value, dtype: nil)</code> needs no refinement. Existing <code>Tensor[range]</code> is also usable without it; <code>.step(n)</code> resamples its original Range, including fractional steps. Set <code>dtype:</code> on conversion when needed. <code>Tensor.arange(0, 8, 2)</code> remains available for compatibility, but prefer Ruby Range syntax for new code.</p></article>
+<article class="api-item"><h3>Shape, views, and axes</h3><pre><code class="language-ruby">x = Tensor[0...24].reshape(2, 3, 4)
 x[1, 2, 3]                          # One point, 23.0
 x.slice(axis: 1, start: 0, length: 2) # Read-only view, shape [2, 2, 4]
 x.permute(2, 0, 1)                 # Axis permutation, shape [4, 2, 3]

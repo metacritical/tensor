@@ -139,3 +139,9 @@ Next roadmap item remains the optional accelerated backend proof of concept.
 - Native `argmin`/`argmax` produce Ruby Integer indices (bounded nested arrays for axis results). First ties and first NaN match NumPy; arbitrary empty groups raise and truly empty outputs retain the representable nested-array prefix.
 - Python NumPy 2.5.1 cross-checked mask comparison, three-input selection, and extrema on strided mixed-dtype data. All 28 suites passed on independent accelerated and accelerator-free builds. The two new lessons were also parsed from the HTML and run verbatim with assertions for output and disjoint split indices.
 - The comparisons and reproducible evaluation chapters extend the public development reference, not the existing RubyGems package or the public source branch.
+
+### Ruby collection conventions and conversions
+
+- Reviewed core and opt-in entry points against Ruby's Range, Array, Enumerable, Matrix, conversion, block and scoped-resource conventions. [Tensors and Ruby Collections](tensors-and-collections.html) and [Integrations and File Formats](integrations.html) explain preferred forms, conversions and semantic differences.
+- Verified bracket Range construction and chained numeric `step`, shape-aware `build`, rank-one positional `slice`, and Ruby block/initial/count reduction calls. Keyword-native reductions, Matrix name/operator boundaries and the MRI C ABI remain compatible.
+- Clean accelerated and portable builds passed all 29 suites. The 14 tutorial blocks also ran from the HTML against an isolated build of the updated 0.3.0 gem.

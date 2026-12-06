@@ -45,6 +45,51 @@ module TensorRubyApiTests
     assert_equal [], Tensor.scalar(7).shape, "scalar rank zero"
   end
 
+  def test_ruby_range_construction
+    assert_equal [0.0, 2.0, 4.0], Tensor[0...6].step(2).to_a,
+                 "exclusive range leaves out the endpoint"
+    assert_equal [0.0, 2.0, 4.0, 6.0], Tensor[0..6].step(2).to_a,
+                 "inclusive range includes the reachable endpoint"
+    assert_equal [6, 4, 2], Tensor[6...0, dtype: :int8].step(-2).to_a,
+                 "descending range with an explicit negative step"
+    assert_equal [1.0, 2.0, 3.0], Tensor[1..3].to_a, "default step is one"
+    assert_equal [4.0], Tensor[4..4].step(-2).to_a, "inclusive singleton"
+    assert_equal [0], Tensor[4...4].shape, "exclusive singleton is empty"
+    assert_equal [], Tensor[6..0].to_a, "step pointing away from endpoint"
+    ranges = [0.0..0.3, 0.0...0.3, Rational(3, 10)..Rational(0)]
+    ranges.zip([0.1, 0.1, Rational(-1, 10)]) do |range, step|
+      expected = range.step(step).map(&:to_f)
+      assert_equal expected, Tensor[range, dtype: :float64].step(step).to_a,
+                   "fractional values match Ruby Range#step"
+    end
+    assert_raises(ArgumentError, "step is only for range-backed literals") { Tensor[1, 2].step(2) }
+    assert_raises(ArgumentError, "step uses a chained call, not a keyword") { Tensor[0..6, step: 2] }
+    assert_raises(ArgumentError, "an explicitly nil step is invalid") { Tensor[0..6].step(nil) }
+    literal = Tensor[0..6]
+    yielded = []
+    assert_equal literal, literal.step(3) { |value| yielded << value }, "block form returns receiver"
+    assert_equal [0, 3, 6], yielded, "block visits stepped values"
+    assert_equal [0, 2, 4, 6], literal.dup.step(2).to_a, "dup preserves range origin"
+    assert_raises(ArgumentError, "failed writes do not lose origin") { literal[12] = 0 }
+    assert_equal [0, 3, 6], literal.step(3).to_a, "failed write leaves the range intact"
+    literal[1] = 99
+    assert_raises(ArgumentError, "edited tensor is no longer range-backed") { literal.step(2) }
+    changed = Tensor[-3..3]
+    changed.relu!
+    assert_raises(ArgumentError, "in-place ReLU invalidates the range") { changed.step(2) }
+    reused = Tensor[0..3]
+    reused.send(:initialize, 1, 2)
+    assert_raises(ArgumentError, "reinitialization invalidates the range") { reused.step(2) }
+    raise "Range constructor should not expose a separate factory" if Tensor.respond_to?(:from_range)
+    assert_raises(ArgumentError, "requires both endpoints") { Tensor[1..] }
+    assert_raises(ArgumentError, "requires both endpoints") { Tensor[..6] }
+    assert_raises(ArgumentError, "requires real endpoints") { Tensor['a'..'c'] }
+    assert_raises(ArgumentError, "requires finite endpoints") { Tensor[1..Float::INFINITY] }
+    assert_raises(ArgumentError, "rejects zero step") { Tensor[0..3].step(0) }
+    assert_raises(ArgumentError, "rejects nonfinite step") { Tensor[0..3].step(Float::NAN) }
+    assert_raises(RangeError, "rejects unaddressable lengths") { Tensor[0..(2**100)] }
+  end
+
   def test_filled_zeros_eye_and_arange
     assert_equal [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
                  Tensor.zeros([2, 3]).to_a, "positional zeros"
@@ -134,7 +179,7 @@ module TensorRubyApiTests
     assert(view.inspect.include?("shape=[200] dtype=float32 view"), "inspect describes metadata")
     assert(view.inspect.include?("...") && view.inspect.size < 160, "inspect preview is bounded")
     assert_raises(ArgumentError, "duplicate shape") { Tensor.zeros([1], shape: [1]) }
-    assert_raises(ArgumentError, "sum doesn't ignore a Ruby block") { vector.sum { |value| value + 2 } }
+    assert_equal 7.0, vector.sum { |value| value + 2 }, "sum uses Ruby block semantics"
     assert_equal 7.0, vector.each.sum { |value| value + 2 }, "Enumerable sum with block via each"
   end
 

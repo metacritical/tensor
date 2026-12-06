@@ -10,6 +10,8 @@
 
 ### Added and improved
 
+- Idiomatic Range literals such as `Tensor[0...6].step(2)`, shape-based `Tensor.build`, rank-one `slice` with positional arguments, and standard Ruby `sum`/`min`/`max` call forms alongside native axis reductions.
+- Opt-in `.to_tensor` conversion for Ruby numeric values and collections, including `1.step(10, 2).to_tensor`, with no global core-class patches.
 - Ruby-style constructors, range reads on vectors, explicit N-D indexing and gather, broadcasting, reductions and scans, mask comparisons and `where`, and integer `argmin`/`argmax`.
 - CPU linear algebra, opt-in Metal Performance Shaders float32 matrix multiplication, and scoped device selection. Existing Accelerate, optional OpenBLAS, portable C, and experimental ANE paths are documented separately.
 - Seeded sampling, safe numeric NumPy files and safetensors weights, and a small opt-in differentiation and training layer.

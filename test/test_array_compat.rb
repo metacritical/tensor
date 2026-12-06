@@ -97,6 +97,26 @@ module TensorArrayCompatTests
     assert_raises(ArgumentError, "last negative count") { vector.last(-1) }
   end
 
+  def test_ruby_slice_and_reduction_protocols
+    source = [4, 1, 2, 3]
+    tensor = Tensor[*source]
+    assert_equal source.slice(-1), tensor.slice(-1), "scalar slice"
+    assert_equal source.slice(1...3), tensor.slice(1...3).to_a, "range slice"
+    assert_equal source.slice(1, 2), tensor.slice(1, 2).to_a, "start and length"
+    assert_equal nil, tensor.slice(9, 2), "out of bounds slice"
+    assert_equal true, tensor.slice(axis: 0, start: 1, length: 2).view?, "axis slice remains a view"
+    assert_raises(ArgumentError, "rank-two positional slice is ambiguous") { Tensor[[1, 2]].slice(0) }
+    assert_equal source.sum(10) { |x| x * x }, tensor.sum(10) { |x| x * x }, "sum initial and block"
+    assert_equal source.sum(10), tensor.sum(10), "sum initial value"
+    assert_equal source.min(2), tensor.min(2), "min count"
+    assert_equal source.max(2), tensor.max(2), "max count"
+    assert_equal source.min { |a, b| b <=> a }, tensor.min { |a, b| b <=> a }, "min comparator"
+    assert_equal source.max { |a, b| b <=> a }, tensor.max { |a, b| b <=> a }, "max comparator"
+    assert_equal 0.0, Tensor[].sum, "native empty sum unchanged"
+    assert_raises(ArgumentError, "native empty min unchanged") { Tensor[].min }
+    assert_raises(ArgumentError, "mixed call rejected") { tensor.sum(axis: 0) { |x| x } }
+  end
+
   def test_fetch_rank_one_default_block_and_index_errors
     vector = Tensor.array([10, 20, 30], dtype: "int16")
     assert_equal 20, vector.fetch(1), "rank-one fetch"

@@ -1,0 +1,149 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tensors and Ruby Collections — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1 id="tensors-and-ruby-collections">Tensors and Ruby Collections</h1>
+<p>A <code>Tensor</code> is a homogeneous numeric container with a
+shape. <code>require "tensor"</code> loads the native storage plus
+Ruby-friendly constructors, indexing, <code>Enumerable</code> methods,
+shape helpers, matrix conveniences, and boolean masks. Its elements are
+stored in float32 or float64 (or storage-oriented int8/int16), rather
+than arbitrary Ruby objects. Use a Ruby <code>Array</code>,
+<code>Range</code>, or standard <code>Matrix</code> when its
+exact/object semantics matter; convert explicitly when you need tensor
+operations.</p>
+<h2 id="shape-comes-first">Shape comes first</h2>
+<pre class="ruby"><code>require &quot;tensor&quot;
+
+Tensor.scalar(7).shape             # =&gt; []: rank zero, one value
+Tensor[7].shape                    # =&gt; [1]: one-element vector
+Tensor[[7]].shape                  # =&gt; [1, 1]: one-row matrix
+Tensor[[1, 2], [3, 4]].shape       # =&gt; [2, 2]
+Tensor.zeros([2, 0, 3]).size       # =&gt; 0: an empty axis
+Tensor.ones(5).shape               # =&gt; [5]</code></pre>
+<p><code>Tensor[...]</code> normally treats each argument as one
+outer-axis element, like <code>Array[]</code>;
+<code>Tensor.array([1, 2])</code> instead accepts an already assembled
+Ruby Array and produces a vector. A single finite numeric Range is an
+intentional special case: <code>Tensor[0...4]</code> is a four-element
+vector, and <code>Tensor[0..4]</code> includes the endpoint.
+<code>Tensor[0...6].step(2)</code> resamples the original Range;
+<code>.step</code> is not a general tensor stride. Descending sequences
+need an explicit negative step (<code>Tensor[6..0].step(-2)</code>). A
+<code>Tensor[range]</code> is usable without <code>.step</code>. You can
+specify <code>dtype: :float64</code> in the brackets.</p>
+<p>Coordinate-based construction is explicit; a single shape argument to
+<code>build</code> can have any rank. The older two-dimensional
+<code>build(rows, columns)</code> defaults to float64, while
+<code>build(shape)</code> defaults to float32.</p>
+<pre class="ruby"><code>Tensor.build([2, 3]) { |row, column| row * 10 + column }.to_a
+# =&gt; [[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]]
+Tensor.linspace(0, 1, 5).to_a # =&gt; [0.0, 0.25, 0.5, 0.75, 1.0]</code></pre>
+<p>Other shape-preserving factories include <code>zeros</code>,
+<code>ones</code>, <code>full</code>, <code>eye</code>,
+<code>diagonal</code>, and
+<code>zeros_like</code>/<code>ones_like</code>/<code>full_like</code>.
+<code>Tensor.concatenate([a, b], axis: 0)</code> joins an existing axis;
+<code>Tensor.stack([a, b], axis: 0)</code> adds a new one. They require
+compatible shapes and matching dtypes and return new storage.</p>
+<h2 id="ruby-iteration-versus-numeric-operations">Ruby iteration versus
+numeric operations</h2>
+<p><code>Tensor</code> includes <code>Enumerable</code>.
+<code>each</code> yields scalar values in flat logical row-major order,
+including from a noncontiguous view. <code>each_index</code> yields flat
+offsets, not coordinate tuples; <code>reverse_each</code> also iterates
+flat values. <code>size</code>/<code>length</code> count all elements,
+not just the outer dimension. <code>map</code> and <code>select</code>
+produce Ruby Arrays; <code>map_values</code> returns an independent
+Tensor of the same shape and dtype, casting the block result under
+native assignment rules. <code>last</code> reads flat values;
+<code>reverse</code> instead copies and reverses the <em>outer
+axis</em>.</p>
+<pre class="ruby"><code>x = Tensor[[1, 2], [3, 4]]
+x.each.to_a                  # =&gt; [1.0, 2.0, 3.0, 4.0]
+x.first(2)                   # =&gt; [1.0, 2.0]
+x.sum { |n| n * n }          # =&gt; 30.0 (Enumerable block)
+x.sum(axis: 1).to_a         # =&gt; [3.0, 7.0] (native reduction)
+x.to_a                      # =&gt; [[1.0, 2.0], [3.0, 4.0]]
+x.map_values { |n| n * 2 }.to_a # =&gt; [[2.0, 4.0], [6.0, 8.0]]</code></pre>
+<p><code>sum</code>, <code>min</code>, and <code>max</code> use Ruby
+<code>Enumerable</code> behavior when passed collection-style arguments
+or blocks, and tensor reduction behavior with axis keywords. Do not
+combine a Ruby block with reduction keywords. <code>mean</code>,
+<code>variance</code>, and <code>stddev</code> are numeric tensor
+reductions; all-axis numeric reductions normally return a Ruby scalar,
+while axis reductions return Tensors. <code>as: :tensor</code> requests
+a rank-zero tensor where supported.
+<code>argmin</code>/<code>argmax</code> return a Ruby Integer for an
+all-axis reduction or nested Ruby Arrays of Integer for an axis
+reduction; they do <strong>not</strong> return int8/int16 Tensor
+indices. Empty groups and nonfinite values have operation-specific
+rules: consult the <a href="api.html#reductions">API reference</a>.</p>
+<p>A scalar <code>Tensor#to_a</code> yields its Ruby number, not an
+Array. <code>item</code>, <code>to_f</code>, and <code>to_i</code>
+require exactly one element; <code>to_dtype</code>/<code>astype</code>
+convert <em>all</em> elements into independent typed storage and can
+round. <code>dtype</code> returns a string, even though constructors
+accept a symbol or string.</p>
+<h2 id="indexing-copies-and-views">Indexing, copies, and views</h2>
+<p>Vectors offer Array-like integer and positional Range reads: an
+out-of-bounds rank-one <code>[]</code> returns <code>nil</code>, and a
+positional slice creates an independent writable tensor. Higher ranks
+require complete integer coordinates; writes remain strict at every
+rank. For rank-one values, <code>at</code>, <code>fetch</code>,
+<code>fetch_values</code>, and <code>values_at</code> supply familiar
+Ruby access patterns. For higher ranks, use a full coordinate Array for
+<code>fetch([row, column], fallback)</code>; <code>dig</code> checks
+complete coordinates rather than traversing Ruby objects.</p>
+<pre class="ruby"><code>v = Tensor[1, 2, 3]
+v[1]                     # =&gt; 2.0
+v[10]                    # =&gt; nil
+v[0..1].to_a             # =&gt; [1.0, 2.0] (independent copy)
+v.slice(0, 2).to_a        # =&gt; [1.0, 2.0] (independent copy)
+
+base = Tensor[[1, 2, 3], [4, 5, 6]]
+view = base.slice(axis: 1, start: 1, length: 2)
+view.to_a                 # =&gt; [[2.0, 3.0], [5.0, 6.0]]
+base[0, 1] = 20
+view[0, 0]               # =&gt; 20.0 (same storage, read-only view)</code></pre>
+<p>Named <code>slice(axis:, start:, length:)</code> and
+<code>select_axis</code> share read-only storage; <code>permute</code>,
+<code>swap_axes</code>, and <code>move_axis</code> also produce
+read-only views. <code>gather(indices, axis:)</code>,
+<code>reshape</code>, <code>flatten</code>, <code>expand_dims</code>,
+<code>squeeze</code>, rank-two <code>transpose</code>/<code>t</code>,
+<code>rotate</code>, <code>reverse</code>, and <code>dup</code> own
+independent data. A contiguous view still shares storage; check
+<code>view?</code> and <code>contiguous?</code> separately.
+<code>row</code> and <code>column</code> on a matrix return Ruby Arrays,
+not <code>Vector</code> objects.</p>
+<h2 id="arithmetic-and-comparison">Arithmetic and comparison</h2>
+<p>Tensor <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>
+broadcast from trailing axes. <code>*</code> is elementwise; use
+<code>matmul</code> for matrix multiplication (CPU supports broadcast
+leading batch axes, while Metal/ANE matmul is rank-two only). Ruby's
+standard <code>Matrix#*</code> retains its separate matrix-product
+semantics. <code>rank</code>/<code>ndim</code> report the number of
+axes, while <code>algebraic_rank</code> estimates mathematical matrix
+rank; <code>Matrix#rank</code> is a different mathematical operation
+that can work on exact Ruby values.</p>
+<pre class="ruby"><code>scores = Tensor[[1, 2], [3, 4]]
+(scores + Tensor[10, 20]).to_a # =&gt; [[11.0, 22.0], [13.0, 24.0]]
+(scores * scores).to_a         # =&gt; [[1.0, 4.0], [9.0, 16.0]]
+scores.matmul(scores).to_a     # =&gt; [[7.0, 10.0], [15.0, 22.0]]
+
+mask = scores.gt(2)
+mask.to_a                     # =&gt; [[false, false], [true, true]]
+Tensor.where(mask, 1, 0).to_a # =&gt; [[0.0, 0.0], [1.0, 1.0]]</code></pre>
+<p>Named <code>eq</code>, <code>ne</code>, <code>lt</code>,
+<code>le</code>, <code>gt</code>, and <code>ge</code> return a separate
+immutable <code>Tensor::Mask</code> with boolean elements, not a numeric
+boolean Tensor. Masks combine with <code>&amp;</code>, <code>|</code>,
+<code>^</code>, and <code>~</code>; these are elementwise, not Ruby's
+short-circuit <code>&amp;&amp;</code>/<code>||</code>. A mask object
+itself is truthy inside <code>if</code>: use <code>mask.item</code> for
+one element or inherited <code>any?</code>/<code>all?</code> for a
+collection. Ruby <code>==</code> is object equality, not elementwise
+comparison. <code>Tensor.where(mask, truthy, falsy)</code> chooses
+numeric branches and preserves broadcast shape.</p>
+<p>For full signatures and backend limits, use the <a
+href="api.html">Ruby API reference</a>, <a
+href="tutorials.html">tutorials</a>, and <a
+href="integrations.html">integration guide</a>.</p>
+</main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

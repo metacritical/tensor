@@ -1,0 +1,152 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Integrations and File Formats — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1 id="integrations-and-file-formats">Integrations and File
+Formats</h1>
+<p><code>require "tensor"</code> gives you numerical storage and core
+operations. Other Ruby interfaces and file formats are explicit opt-ins.
+The examples below keep conversion, file ownership, numeric dtype, and
+unsupported features visible rather than treating Tensor as a drop-in
+NumPy array, standard <code>Matrix</code>, or machine-learning
+estimator.</p>
+<h2 id="convert-ruby-values-at-the-boundary">Convert Ruby values at the
+boundary</h2>
+<p><code>require "tensor/conversions"</code> supplies an explicit
+<code>Tensor.convert(value, dtype: nil)</code> and a <em>lexical</em>
+refinement for <code>to_tensor</code>. Loading the file does not
+globally modify <code>Numeric</code>, <code>Array</code>,
+<code>Range</code>, or the standard Matrix classes. Put
+<code>using Tensor::Conversions</code> at top level or inside a
+module/class body, not inside a method.</p>
+<pre class="ruby"><code>require &quot;tensor/conversions&quot;
+using Tensor::Conversions
+
+1.step(10, 2).to_tensor.to_a     # =&gt; [1.0, 3.0, 5.0, 7.0, 9.0]
+(1..10).step(2).to_tensor.to_a # =&gt; [1.0, 3.0, 5.0, 7.0, 9.0]
+[1, 2].to_tensor.to_a          # =&gt; [1.0, 2.0]
+7.to_tensor.shape              # =&gt; []
+Tensor.convert([1, 2]).to_a    # =&gt; [1.0, 2.0], no refinement required</code></pre>
+<p>Conversion accepts numeric scalars, nested numeric Arrays, finite
+numeric Ranges, MRI <code>Enumerator::ArithmeticSequence</code> objects,
+and standard Matrix/Vector. It does <strong>not</strong> extend
+arbitrary Enumerators or accept unbounded sequences. These numerical
+sources default to float32 except Matrix/Vector, which default to
+float64. Pass <code>dtype:</code> explicitly if precision matters.
+Already-native <code>tensor.to_tensor</code> requires no refinement:
+without <code>dtype:</code> it returns the same object, with an explicit
+different dtype it casts. <code>Tensor[0...6].step(2)</code> remains a
+direct Range constructor/resampler without a refinement. For exact
+Rational arithmetic, stay with standard Ruby Matrix; native float
+conversion can round, and Complex dtype is unsupported.</p>
+<h2 id="standard-ruby-matrix-and-vector">Standard Ruby Matrix and
+Vector</h2>
+<p><code>require "tensor/matrix"</code> exposes aliases
+<code>Tensor::Matrix</code> and <code>Tensor::Vector</code> to the
+<em>real</em> standard classes. It does not replace them, monkeypatch
+their operators, or add native acceleration by default. Conversion
+copies into/out of typed native storage;
+<code>Tensor.from_matrix(matrix, dtype:)</code> and
+<code>Tensor.from_vector(vector, dtype:)</code> require an explicit
+dtype, while <code>Tensor.convert(matrix)</code> or the lexical
+<code>matrix.to_tensor</code> default to float64. Empty matrix/vector
+shapes are preserved where supported.</p>
+<pre class="ruby"><code>require &quot;tensor/matrix&quot;
+exact = Tensor::Matrix[[Rational(1, 3), 0], [0, 2]]
+exact.determinant              # =&gt; (2/3), exact Ruby arithmetic
+native = Tensor.from_matrix(exact, dtype: :float64)
+native.shape                   # =&gt; [2, 2]
+ruby_matrix = native.to_matrix # =&gt; a new standard Matrix</code></pre>
+<p>Standard <code>Matrix#*</code> means matrix multiplication; Tensor
+<code>#*</code> is elementwise and <code>#matmul</code> performs matrix
+multiplication. <code>Matrix#rank</code> is mathematical rank; Tensor
+<code>#rank</code>/<code>#ndim</code> counts axes and
+<code>#algebraic_rank</code> is an approximate numerical rank. The
+separate
+<code>require "tensor/matrix_acceleration"; using Tensor::MatrixAcceleration</code>
+refinement may accelerate compatible finite nonempty float64 standard
+Matrix products on CPU; other cases retain standard Ruby behavior. It
+does not accelerate Vector, and exact arithmetic stays in Matrix.</p>
+<h2 id="read-and-write-numpy-npy-files">Read and write NumPy
+<code>.npy</code> files</h2>
+<p>Load <code>tensor/npy</code> explicitly for numeric <code>.npy</code>
+interchange through paths or compatible IO.
+<code>Tensor.load_npy(source)</code> constructs a Tensor;
+<code>tensor.save_npy(destination)</code> writes its current numeric
+shape and dtype. This is <em>not</em> NumPy's entire IO subsystem or a
+Python object loader. Object/pickle arrays, <code>.npz</code>, memory
+mapping and executable model graphs are outside this API.</p>
+<pre class="ruby"><code>require &quot;tensor/npy&quot;
+require &quot;stringio&quot;
+
+buffer = StringIO.new(&quot;&quot;.b)
+Tensor[[1, 2], [3, 4]].save_npy(buffer)
+buffer.rewind
+Tensor.load_npy(buffer).to_a # =&gt; [[1.0, 2.0], [3.0, 4.0]]</code></pre>
+<p><code>to_a</code> moves data into nested Ruby objects; a scalar
+returns a Ruby number. Keep large numerical work in Tensor kernels and
+convert only at the boundary. <code>.npy</code> is a numerical exchange
+file, not a guarantee that Tensor has the NumPy C ABI, ndarray protocol,
+Array API standard, or every NumPy dtype. NumPy's <a
+href="https://numpy.org/doc/stable/reference/routines.io.html">I/O
+reference</a> and <a
+href="https://numpy.org/doc/stable/user/index.html">user guide</a>
+describe a broader Python ecosystem. See the <a href="numpy.html">NumPy
+migration guide</a> for operation-by-operation differences.</p>
+<h2 id="save-named-safetensors-weights">Save named safetensors
+weights</h2>
+<p><code>require "tensor/safetensors"</code> adds
+<code>Tensor.save_weights(weights, path_or_io, metadata: {})</code> and
+<code>Tensor.load_weights(path_or_io)</code>. <code>weights</code> is a
+hash of names to numeric Tensors, not executable code or a model graph.
+A loader returns named tensors; keep architecture, preprocessing,
+labels, and version information separately when you deploy a model. The
+implementation validates bounded headers and offsets instead of
+evaluating serialized Ruby/Python objects.</p>
+<pre class="ruby"><code>require &quot;tensor/safetensors&quot;
+require &quot;stringio&quot;
+
+weights = {&quot;linear.weight&quot; =&gt; Tensor[[1, 2], [3, 4]]}
+buffer = StringIO.new(&quot;&quot;.b)
+Tensor.save_weights(weights, buffer)
+buffer.rewind
+Tensor.load_weights(buffer).fetch(&quot;linear.weight&quot;).shape # =&gt; [2, 2]</code></pre>
+<p>There is no pickle/joblib loader, ONNX exporter, or model inference
+runtime here. Do not interpret weight files as a complete model or load
+executable serialization as a fallback.</p>
+<h2 id="deterministic-numeric-sampling">Deterministic numeric
+sampling</h2>
+<p><code>require "tensor/random"</code> adds
+<code>Tensor.random(shape, rng: ..., seed: ..., dtype: ..., range: ...)</code>
+for uniform samples and
+<code>Tensor.randn(shape, rng: ..., seed: ..., dtype: ...)</code> for
+standard-normal samples. Supply either a local Ruby <code>Random</code>
+instance or <code>seed:</code>, not both. Seeded calls use a local RNG
+without invoking the process-global <code>srand</code>.</p>
+<pre class="ruby"><code>require &quot;tensor/random&quot;
+a = Tensor.random([2, 3], seed: 17)
+b = Tensor.random([2, 3], seed: 17)
+a.to_a == b.to_a # =&gt; true for the same Ruby/runtime implementation</code></pre>
+<p>This is not NumPy's <code>Generator</code>/BitGenerator or a promise
+of byte-identical streams across Ruby versions. For a reproducible
+train/test partition, shuffle Ruby indices with
+<code>indices.shuffle(random: Random.new(seed))</code>, gather rows, and
+fit preprocessing <strong>only</strong> on training data. Scikit-learn's
+<a href="https://scikit-learn.org/stable/user_guide.html">user guide</a>
+describes estimators, pipelines, evaluation and leakage prevention;
+TensorRB provides dense numerical primitives, not a scikit-learn
+<code>fit</code>/<code>predict</code> protocol or its model catalog.</p>
+<h2 id="native-extension-and-backend-boundaries">Native extension and
+backend boundaries</h2>
+<p>The <a href="c-api.html">TensorRB C API</a> is a versioned MRI
+extension interface for native buffers, <em>not</em> the NumPy C ABI.
+CPU is the default execution path. Explicit
+<code>Tensor.with_device(:metal) { ... }</code> scopes supported
+accelerator execution; device availability does not mean the Tensor
+lives on that device. Metal handles supported rank-two float32 matmul
+with synchronous transfer; ANE is experimental, hardware/build dependent
+and narrower still. CPU supports broadcast leading batch dimensions for
+matmul. Check <a href="api.html#backends"><code>Tensor.devices</code>
+and backend details</a> before selecting a device; unsupported requests
+raise rather than silently changing the computation.</p>
+<p>For runnable starting points, read <a
+href="tensors-and-collections.html">Tensors and Ruby Collections</a>, <a
+href="tutorials.html">Learn TensorRB</a>, and the <a href="api.html">API
+reference</a>.</p>
+</main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

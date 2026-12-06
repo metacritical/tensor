@@ -23,11 +23,11 @@ tutorial_check([5], Tensor.ones(5).shape, "integer shape shorthand")
 tutorial_check(0, Tensor.zeros([2, 0, 3]).size, "empty axis")
 
 # 02: generate coordinates and simple sequences.
-grid = Tensor.generate([2, 3]) { |row, column| row * 10 + column }
+grid = Tensor.build([2, 3]) { |row, column| row * 10 + column }
 tutorial_check([[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]], grid.to_a, "generated grid")
 tutorial_check(12.0, grid[1, 2], "coordinate indexing")
 tutorial_check([0.0, 0.25, 0.5, 0.75, 1.0], Tensor.linspace(0, 1, 5).to_a, "linspace")
-tutorial_check([0.0, 2.0, 4.0], Tensor.arange(0, 6, 2).to_a, "arange")
+tutorial_check([0.0, 2.0, 4.0], Tensor[0...6].step(2).to_a, "exclusive Range")
 
 # 03: view reflects base changes but its dup is an independent writable copy.
 base = Tensor[[1, 2, 3], [4, 5, 6]]
@@ -53,6 +53,8 @@ tutorial_check([2, 1], scores.mean(axis: 1, keepdims: true).shape, "keepdims")
 values = Tensor[[1, 2], [3, 4]]
 tutorial_check([1.0, 2.0, 3.0, 4.0], values.each.to_a, "Enumerable order")
 tutorial_check([1.0, 2.0], values.first(2), "Enumerable first(n)")
+tutorial_check(30.0, values.sum { |value| value * value }, "Enumerable sum block")
+tutorial_check([2.0, 3.0], Tensor[1, 2, 3].slice(1..2).to_a, "vector Range slice")
 tutorial_check([1, 2, 3, 4], values.to_a.flatten.map(&:to_i), "nested Ruby array")
 tutorial_check([1.0, 2.0, 3.0], Tensor.array([1, 2, 3]).to_a, "array vector")
 
@@ -96,7 +98,7 @@ scale = train.stddev(axis: 0).map_values { |x| x.zero? ? 1.0 : x }
 tutorial_check([[3.0, 0.0]], ((held_out - mean) / scale).to_a, "train-only preprocessing")
 
 # 11: a view drops an axis; gathering keeps it and preserves repetition.
-samples = Tensor.generate([3, 2, 2]) { |batch, row, col| batch * 10 + row * 2 + col }
+samples = Tensor.build([3, 2, 2]) { |batch, row, col| batch * 10 + row * 2 + col }
 tutorial_check([2, 2], samples.select_axis(1).shape, "single sample rank")
 tutorial_check([[[20, 21], [22, 23]], [[0, 1], [2, 3]], [[20, 21], [22, 23]]],
                samples.gather([2, 0, 2]).to_a, "batch gathering")

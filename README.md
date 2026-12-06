@@ -50,7 +50,7 @@ x.first           # => 1.0 (first element in logical order)
 ```ruby
 Tensor.ones(5)                                  # shape [5], rank one
 Tensor.scalar(1)                                # shape [], rank zero
-Tensor.generate([2, 3, 4]) { |b, r, c| b * 100 + r * 10 + c }
+Tensor.build([2, 3, 4]) { |b, r, c| b * 100 + r * 10 + c }
 ```
 
 Creation, views, broadcasting, reductions, and joining support N-dimensional shapes. CPU matmul broadcasts leading batch axes; a matrix product acts on the final two axes. Matrix-only operations are documented separately. `map` is Ruby Enumerable and returns an Array. `map_values` preserves shape and dtype. See the [Ruby compatibility ledger](docs/compatibility.md) and [NumPy migration recipes](docs/numpy.html).
@@ -58,6 +58,32 @@ Creation, views, broadcasting, reductions, and joining support N-dimensional sha
 Other MRI C extensions can use the [versioned C API](docs/c-api.html) to construct tensors from native buffers and copy logical bytes out. It is not a standalone C library. See `include/tensor_api.h` and `examples/c_extension/`.
 
 For elementwise comparisons, use `x.gt(0)` or `x.eq(y)` to get an immutable `Tensor::Mask`. Ruby `==` is unchanged. Use `Tensor.where(mask, x, 0)` to select values with broadcasting, or `x.argmax(axis: -1)` to get Ruby integer indices rather than maximum values. See the [comparison lesson](docs/tutorials.html#masks).
+
+### Ruby first, tensor semantics where they matter
+
+```ruby
+Tensor[1..10].step(2).to_a                # => [1.0, 3.0, 5.0, 7.0, 9.0]
+Tensor.build([2, 3]) { |row, col| row + col }
+Tensor[10, 20, 30].slice(1..2).to_a       # => [20.0, 30.0]
+Tensor[1, 2, 3].sum(10) { |x| x * x }     # => 24.0
+Tensor[1, 2, 3].max(2)                    # => [3.0, 2.0]
+```
+
+To use Ruby's own sequence first and convert only at the end, opt into a lexical refinement (no global core-class changes):
+
+```ruby
+require "tensor/conversions"
+using Tensor::Conversions
+
+1.step(10, 2).to_tensor.to_a         # => [1.0, 3.0, 5.0, 7.0, 9.0]
+(1..10).step(2).to_tensor            # Same values, still a Tensor
+[[1, 2], [3, 4]].to_tensor           # Shape [2, 2]
+Tensor.convert((1..10).step(2))      # Works without the refinement
+```
+
+The conversion also supports real scalars, finite numeric ranges, and Ruby `Matrix`/`Vector` objects. A Tensor converts to itself unless `dtype:` is supplied. Unbounded sequences and arbitrary enumerators are not consumed.
+
+The Ruby forms are preferred in new code. Named tensor operations still express shape, axes, dtypes, and device choices without overloading unrelated Ruby behavior. See [Tensors and Ruby Collections](docs/tensors-and-collections.md) for construction, indexing and numerical operations, and [Integrations and File Formats](docs/integrations.md) for Ruby Matrix conversions, file formats and training.
 
 ## Ruby Matrix and Vector compatibility
 
@@ -103,16 +129,16 @@ This refinement routes compatible, nonempty matrices containing only finite Ruby
 | Literal matrix or vector | `Tensor[[1, 2], [3, 4]]`, `Tensor[10, 20]` |
 | Convert existing Ruby data | `Tensor.array(values, dtype: :float64)` |
 | Scalar tensor | `Tensor.scalar(3.5)` |
-| Allocate or generate | `Tensor.zeros([2, 3])`, `Tensor.ones([2, 3])`, `Tensor.full([2, 3], 7)`, `Tensor.eye(3)`, `Tensor.arange(0, 6, 2)` |
+| Allocate or generate | `Tensor.zeros([2, 3])`, `Tensor.ones([2, 3])`, `Tensor.full([2, 3], 7)`, `Tensor.eye(3)`, `Tensor[0...6].step(2)` |
 | Inspect shape and dtype | `x.shape`, `x.ndim`, `x.size` / `x.length`, `x.dtype`, `x.inspect` |
 | Extract or iterate | `x[0, 1]`, `x.first`, `x.each`, `x.to_a`; `.item`, `.to_f`, and `.to_i` require exactly one element |
 | Compute | `x + y`, `2 * x`, `x / 2`, `x.matmul(x.t)`, `x.sum(axis: 0)`, `x.mean` |
 | Copy or change layout | `x.dup`, `x.astype(:float64)`, `x.t`, `x.reshape(4)`, `x.flatten` |
 | Share a read-only view | `x.permute(1, 0)`, `x.slice(axis: 0, start: 0, length: 1)` |
 
-`Tensor[...]` treats each argument as an element of the outer axis, like Ruby's `Array[]`: `Tensor[[1, 2]]` is a one-row matrix, `Tensor[1, 2]` is a vector, and `Tensor[7]` is a one-element vector. Use `Tensor.array(values)` when the outer array already exists. Pass dtype names as symbols or strings; `dtype` still returns a string. Most arithmetic is floating-point, with `:int8` and `:int16` supported for storage, conversion, and reductions.
+`Tensor[...]` treats each argument as an element of the outer axis, like Ruby's `Array[]`: `Tensor[[1, 2]]` is a one-row matrix, `Tensor[1, 2]` is a vector, and `Tensor[7]` is a one-element vector. Use `Tensor.array(values)` when the outer array already exists. For numeric sequences, `Tensor[0...6].step(2)` gives `[0.0, 2.0, 4.0]`, while `Tensor[0..6].step(2)` includes `6.0`; descending ranges require an explicit negative step, e.g. `Tensor[6..0].step(-2)`. Both range endpoints and the step must be finite real numbers. `Tensor[range]` is already a usable tensor; `.step(n)` resamples its original Range, including fractional steps and descending ranges. Select dtype inside the brackets if needed, e.g. `Tensor[0...6, dtype: :float64].step(2)`. The older `Tensor.arange(0, 6, 2)` remains for compatibility. Pass dtype names as symbols or strings; `dtype` still returns a string. Most arithmetic is floating-point, with `:int8` and `:int16` supported for storage, conversion, and reductions.
 
-`Tensor` includes `Enumerable`. `each` traverses logical row-major elements (including views), so `first(2)`, `map`, and `select` follow Ruby collection conventions and produce Ruby values or arrays. `to_a` preserves nesting instead. The fast reductions are axis-aware, not block-based; use `x.each.sum { |value| ... }` for a Ruby block.
+`Tensor` includes `Enumerable`. `each` traverses logical row-major elements (including views), so `first(2)`, `map`, and `select` follow Ruby collection conventions and produce Ruby values or arrays. `to_a` preserves nesting instead. Use `x.sum { |value| value * value }` for a Ruby block, or `x.sum(axis: 0)` for a native axis reduction. `min` and `max` also accept Ruby count and comparator forms.
 
 Existing `from_array(data, dtype)`, `from_arrays(rows, 32_or_64)`, `zeros(shape: ...)`, `to_dtype`, `transpose`, `rank`, and `multiply` remain available. `multiply` is the legacy name for `matmul`, not for elementwise `*`.
 

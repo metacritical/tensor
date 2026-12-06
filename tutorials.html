@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Learn TensorRB from Ruby-first runnable examples: shape, arrays, views, reductions, least squares, and a small held-out classifier."><title>Learn TensorRB — Runnable Ruby tutorials</title><link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html" aria-current="page">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header>
+<main class="wrap" id="main"><div class="api-intro"><span class="eyebrow">Learn by running Ruby</span><h1>Shape is a<br><span style="color:var(--mint)">way of thinking.</span></h1><p class="lead">Short, original lessons you can paste into a Ruby prompt. Start with dimensions, then use the same mental model for data transformations and a tiny classifier.</p><p class="callout"><strong>Development checkout.</strong> Use a checkout that contains the documented development changes and run with <code>ruby -I. -Ilib</code>. RubyGems 0.2.0 and the public default branch do not yet include all of them. Examples use CPU float64 where numerical precision matters. All snippets are verified by <code>test/test_tutorials.rb</code>.</p><div class="actions"><a class="button primary" href="#shapes">Start learning ↓</a><a class="button" href="api.html">Browse the API ↗</a></div></div>
+<div class="api-shell"><nav class="api-sidebar" aria-label="Tutorial chapters"><strong>Chapters</strong><a href="#shapes">01 · Shapes</a><a href="#coordinates">02 · Coordinates</a><a href="#views">03 · Views</a><a href="#broadcast">04 · Broadcasting</a><a href="#collections">05 · Ruby collections</a><a href="#least-squares">06 · Least squares</a><a href="#classifier">07 · Hold-out test</a><a href="#batches">08 · Batched matmul</a><a href="#persistence">09 · Array files</a><a href="#standardization">10 · Standardization</a><a href="#next">Keep going</a></nav><div class="api-main">
+<section class="api-group" id="shapes"><span class="tag">01 / foundations</span><h2>Start with dimensions.</h2><p class="muted">A scalar has zero axes; a vector has one. <code>Tensor[...]</code> follows Ruby <code>Array[]</code>: each argument is an element of the outer axis, so nested elements preserve row and singleton dimensions. Shape is never inferred from a magic matrix class.</p><div class="snippet"><pre><code>require "tensor"
+
+scalar = Tensor.scalar(7)                 # rank 0
+vector = Tensor[7]                        # rank 1, length 1
+matrix = Tensor[[1, 2], [3, 4]]           # rank 2
+cube   = Tensor.zeros([2, 3, 4])         # rank 3
+batch  = Tensor.ones([2, 3, 4, 5])       # rank 4
+
+[scalar.shape, vector.shape, matrix.shape,
+ cube.shape, batch.shape]
+# =&gt; [[], [1], [2, 2], [2, 3, 4], [2, 3, 4, 5]]
+
+Tensor[[7]].shape                        # =&gt; [1, 1]
+Tensor.ones(5).shape                      # =&gt; [5]
+Tensor.zeros([2, 0, 3]).size             # =&gt; 0</code></pre></div><p class="note">Use <code>Tensor.array([1, 2])</code> for a single nested Ruby array to become a vector. Scalar <code>to_a</code> returns its number, not an array.</p></section>
+<section class="api-group" id="coordinates"><span class="tag">02 / construction</span><h2>Generate from coordinates.</h2><p class="muted">A block sees one coordinate per axis. This mirrors Ruby's <code>Array.new(size) { |index| … }</code> and avoids assembling a large nested array first.</p><div class="snippet"><pre><code>grid = Tensor.generate([2, 3]) do |row, column|
+  row * 10 + column
+end
+grid.to_a
+# =&gt; [[0.0, 1.0, 2.0], [10.0, 11.0, 12.0]]
+
+grid[1, 2]                               # =&gt; 12.0
+Tensor.linspace(0, 1, 5).to_a            # =&gt; [0.0, 0.25, 0.5, 0.75, 1.0]
+Tensor.arange(0, 6, 2).to_a              # =&gt; [0.0, 2.0, 4.0]</code></pre></div><p class="note">These examples use default float32; request <code>dtype: :float64</code> when the extra precision matters.</p></section>
+<section class="api-group" id="views"><span class="tag">03 / layout</span><h2>See the same data differently.</h2><p class="muted"><code>slice</code> and <code>permute</code> return read-only views. They keep storage alive, and they observe a writable base's changes. <code>reshape</code>, <code>flatten</code>, <code>transpose</code>, and <code>dup</code> return independent copies.</p><div class="snippet"><pre><code>base = Tensor[[1, 2, 3], [4, 5, 6]]
+view = base.slice(axis: 1, start: 1, length: 2)
+view.shape                               # =&gt; [2, 2]
+view.to_a                                # =&gt; [[2.0, 3.0], [5.0, 6.0]]
+view.view?                               # =&gt; true
+
+base[0, 1] = 20
+view[0, 0]                              # =&gt; 20.0
+view.dup.view?                           # =&gt; false
+base.permute(1, 0).shape                 # =&gt; [3, 2]</code></pre></div><p class="note">A view is not a promise of zero-copy computation: native kernels may materialize dense inputs. Assign to <code>view</code> only after making a <code>dup</code>.</p></section>
+<section class="api-group" id="broadcast"><span class="tag">04 / arithmetic</span><h2>Align trailing axes.</h2><p class="muted">Tensor elementwise operations broadcast from the right. Reduce by axis to keep a meaningful dimension, or omit it for a Ruby number.</p><div class="snippet"><pre><code>scores = Tensor[[1, 2], [3, 4]]
+bias   = Tensor[10, 20]
+(scores + bias).to_a                     # =&gt; [[11.0, 22.0], [13.0, 24.0]]
+scores.sum(axis: 1).to_a                # =&gt; [3.0, 7.0]
+scores.mean                             # =&gt; 2.5
+scores.mean(as: :tensor).shape          # =&gt; []
+scores.mean(axis: 1, keepdims: true).shape # =&gt; [2, 1]</code></pre></div><p class="note">The <code>*</code> operator multiplies elementwise. Use <code>.matmul</code> for a rank-two matrix product.</p></section>
+<section class="api-group" id="collections"><span class="tag">05 / Ruby collections</span><h2>Come back to Ruby at the edge.</h2><p class="muted">Use <code>each</code> and Enumerable for small Ruby-side inspection in logical row-major order, and <code>to_a</code> when you intentionally want nested Ruby arrays. Keep large numerical work in Tensor kernels.</p><div class="snippet"><pre><code>values = Tensor[[1, 2], [3, 4]]
+values.each.to_a                         # =&gt; [1.0, 2.0, 3.0, 4.0]
+values.first(2)                          # =&gt; [1.0, 2.0]
+values.to_a.flatten.map { |n| n.to_i }   # =&gt; [1, 2, 3, 4]
+Tensor.array([1, 2, 3]).to_a             # =&gt; [1.0, 2.0, 3.0]</code></pre></div></section>
+<section class="api-group" id="least-squares"><span class="tag">06 / applied math</span><h2>Fit a line with linear algebra.</h2><p class="muted">A tiny dataset follows <code>y = 1 + 2x</code>. Add an intercept column, form the normal equations, and solve. This is an instructional toy; normal equations can magnify conditioning errors. For real data, favor a validated QR-based least-squares procedure when available rather than this shortcut.</p><div class="snippet"><pre><code>require "tensor"
+
+x = Tensor.array([[1, 0], [1, 1], [1, 2]], dtype: :float64)
+y = Tensor.array([[1], [3], [5]], dtype: :float64)
+
+weights = x.t.matmul(x).solve(x.t.matmul(y))
+weights.to_a                            # =&gt; [[1.0], [2.0]]
+x.matmul(weights).to_a                  # =&gt; [[1.0], [3.0], [5.0]]</code></pre></div><p class="note">The <code>solve</code> method solves a square system; it does not implement a general least-squares estimator.</p></section>
+<section class="api-group" id="classifier"><span class="tag">07 / applied evaluation</span><h2>Keep evaluation held out.</h2><p class="muted">Train a hand-built linear threshold on four examples, then evaluate two unseen rows. This mirrors the separation of fitting and evaluation used in the <a href="https://scikit-learn.org/stable/user_guide.html">scikit-learn user guide</a> without claiming a scikit-learn estimator, classifier API, or cross-validation implementation.</p><div class="snippet"><pre><code>train = Tensor.array([[1, -2], [1, -1], [1, 1], [1, 2]],
+                     dtype: :float64)
+labels = Tensor.array([[0], [0], [1], [1]], dtype: :float64)
+
+weights = train.t.matmul(train).solve(train.t.matmul(labels))
+held_out = Tensor.array([[1, -3], [1, 3]], dtype: :float64)
+expected = [0, 1]
+
+scores = held_out.matmul(weights)
+predicted = (0...held_out.row_count).map do |row|
+  scores[row, 0] &gt;= 0.5 ? 1 : 0
+end
+[predicted, predicted.zip(expected).count { |a, b| a == b }]
+# =&gt; [[0, 1], 2]</code></pre></div><p class="note">This deliberately uses a fixed independent hold-out, not a random split. Never fit a preprocessing transform on held-out examples before scoring. Binary class thresholds and accuracy are plain Ruby here, not Tensor model APIs.</p></section>
+<section class="api-group" id="batches"><span class="tag">08 / N-D algebra</span><h2>Transform a batch.</h2><p>Create two independent two-point datasets, each with two features. One projection matrix applies to each batch. Only the last two axes form the matrix product.</p><div class="snippet"><pre><code>points = Tensor[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
+projection = Tensor[[2], [-1]]
+points.matmul(projection, device: :cpu).to_a
+# =&gt; [[[0.0], [2.0]], [[4.0], [6.0]]]</code></pre></div><p class="note">CPU matmul broadcasts leading axes; Metal and ANE are limited to one rank-two product at a time.</p></section>
+<section class="api-group" id="persistence"><span class="tag">09 / interoperability</span><h2>Share a numeric tensor.</h2><p>Save a portable <code>.npy</code> file for NumPy. Writing a view serializes its logical values, not the backing array. The file preserves shape and dtype, but not aliasing, strides, or a computation graph.</p><div class="snippet"><pre><code>require "tensor/npy"
+require "stringio"
+
+buffer = StringIO.new("".b)
+Tensor[[1, 2], [3, 4]].permute(1, 0).save_npy(buffer)
+buffer.rewind
+Tensor.load_npy(buffer).to_a # =&gt; [[1.0, 3.0], [2.0, 4.0]]</code></pre></div><p class="note">Pass a path such as <code>"features.npy"</code> instead of a binary IO to persist on disk. This format does not load Python objects or pickle.</p></section>
+<section class="api-group" id="standardization"><span class="tag">10 / preprocessing</span><h2>Fit a transform on training data only.</h2><p>In a scikit-learn-style workflow, learn numeric centering and scale on training samples and reuse them on held-out samples. Broadcasting aligns the two feature positions. Replace zero scales with one to avoid dividing by zero for constant features.</p><div class="snippet"><pre><code>train = Tensor[[1, 8], [3, 8], dtype: :float64]
+held_out = Tensor[[5, 8], dtype: :float64]
+mean = train.mean(axis: 0)
+scale = train.stddev(axis: 0).map_values { |x| x.zero? ? 1.0 : x }
+((held_out - mean) / scale).to_a # =&gt; [[3.0, 0.0]]</code></pre></div><p class="note">This is an explicit Ruby workflow, not a <code>StandardScaler</code> estimator or a cross-validation utility.</p></section>
+<section class="api-group" id="next"><span class="tag">More to explore</span><h2>Keep the boundary clear.</h2><p class="muted">For full method signatures, use the <a href="api.html">Ruby API reference</a>. Migrating from NumPy? Start with the <a href="numpy.html">NumPy guide</a>. Native extension authors can read the <a href="c-api.html">C API</a>. See the <a href="compatibility.html">Ruby compatibility ledger</a> for method-by-method boundaries.</p><div class="callout"><strong>What these lessons do not promise:</strong> sklearn estimators, model export, GPU-resident arrays, arbitrary NumPy ufuncs, or exact Rational arithmetic inside native Tensor storage. Ruby's standard <code>Matrix</code> remains separate.</div></section>
+</div></div></main><footer class="wrap footer"><div>TensorRB · Learn by building small, truthful Ruby examples.</div><div class="footer-links"><a href="index.html">Overview</a><a href="api.html">API reference</a><a href="https://github.com/metacritical/tensor">Source ↗</a></div></footer></body></html>

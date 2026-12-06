@@ -1,0 +1,619 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ruby compatibility ledger — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1 id="ruby-collection-and-matrix-compatibility-audit">Ruby collection
+and Matrix compatibility audit</h1>
+<p>Scope: observed <strong>Ruby 3.4.8</strong>, bundled/separately
+installed <strong>matrix gem 0.4.3</strong>, and this checkout's
+<code>Tensor</code> extension and <code>lib/tensor/api.rb</code> as
+inspected in December 2026. Method inventories below use
+<code>public_instance_methods(false)</code> and class-owned singleton
+methods, supplemented by source inspection of matrix 0.4.3
+(<code>matrix.rb</code>, notably <code>Matrix#*</code>,
+<code>Matrix#rank</code>, <code>Vector#*</code>). They describe
+families, <strong>not full behavioral parity</strong>. Optional
+<code>tensor/matrix</code>, <code>tensor/matrix_acceleration</code>,
+<code>tensor/grad</code>, and <code>tensor/npy</code> are distinct
+opt-ins. Native numerical precision, dtype, shape, backend and view
+restrictions still apply.</p>
+<h2 id="classification-key">Classification key</h2>
+<ul>
+<li><strong>Tensor supported</strong>: a native or Ruby Tensor method
+exists; its tensor-specific contract may differ from Ruby
+collections.</li>
+<li><strong>Stdlib adapter</strong>:
+<code>require 'tensor/matrix'</code> exposes
+<code>Tensor::Matrix.equal?(::Matrix)</code> and
+<code>Tensor::Vector.equal?(::Vector)</code>. These are the
+<strong>actual</strong> matrix gem classes, not Tensor compatibility
+implementations or accelerated versions.</li>
+<li><strong>Intentional incompatibility</strong>: Ruby's
+object/heterogeneous or collection-mutation semantics are inappropriate
+for fixed-shape homogeneous numeric storage, or a shared name means
+something different.</li>
+<li><strong>Implement next</strong>: useful bounded numeric/collection
+behavior that can be added deliberately without claiming universal
+Array/Matrix conformance.</li>
+</ul>
+<h2 id="array-348-method-family-inventory">Array 3.4.8: method-family
+inventory</h2>
+<p>Reflection finds Array-owned instance methods (not counting its
+inherited methods) in these families:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Representative actual Array methods</th>
+<th>Tensor status and decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Creation/conversion</td>
+<td><code>Array.[]</code>, <code>.new</code>, <code>.try_convert</code>;
+<code>to_a</code>, <code>to_ary</code>, <code>to_h</code>,
+<code>pack</code>, <code>join</code>, <code>deconstruct</code>,
+<code>inspect</code>, <code>to_s</code></td>
+<td><strong>Supported:</strong> <code>Tensor.[]</code>,
+<code>.array</code>, <code>.scalar</code>, <code>.zeros</code>,
+<code>.ones</code>, <code>.full</code>, <code>.eye</code>,
+<code>.arange</code>, <code>#to_a</code>, bounded <code>#inspect</code>.
+<code>Tensor[[1,2]]</code> is shape <code>[1,2]</code>, while
+<code>Tensor[1,2]</code> is shape <code>[2]</code>;
+<code>Tensor.array([[1,2]])</code> is explicit. <code>to_a</code>
+returns nested arrays or a scalar and does not expose mutable tensor
+storage. <strong>Incompatible:</strong> no implicit <code>to_ary</code>,
+implicit heterogeneous tuple conversion, <code>pack</code>,
+<code>join</code>, or <code>to_h</code>; keep conversion explicit.</td>
+</tr>
+<tr>
+<td>Indexing/traversal</td>
+<td><code>[]</code>, <code>[]=</code>, <code>at</code>,
+<code>fetch</code>, <code>fetch_values</code>, <code>dig</code>,
+<code>values_at</code>, <code>slice</code>, <code>first</code>,
+<code>last</code>, <code>each</code>, <code>each_index</code>,
+<code>reverse_each</code>, <code>cycle</code></td>
+<td><strong>Supported, different:</strong>
+<code>Tensor#[]</code>/<code>#[]=</code> use one integer per axis,
+including negative indices; rank-zero <code>t[]</code>;
+<code>#slice(axis:, start:, length:)</code> is a <strong>read-only
+shared view</strong>, not Array's positional/range slice;
+<code>#each</code> yields flat logical elements and returns an
+Enumerator without a block; <code>#first</code> and
+<code>#first(n)</code> come from Enumerable and are flat, not outer
+rows. <strong>Implement next:</strong> explicitly designed range/axis
+indexing and <code>#fetch</code>/<code>#at</code> only if their
+rank/shape behavior is specified. Avoid changing <code>#[]</code>
+silently to ambiguous row extraction.</td>
+</tr>
+<tr>
+<td>Shape/count/comparison</td>
+<td><code>size</code>, <code>length</code>, <code>empty?</code>,
+<code>count</code>, <code>include?</code>, <code>index</code>,
+<code>rindex</code>, <code>find_index</code>, <code>assoc</code>,
+<code>rassoc</code>, <code>==</code>, <code>eql?</code>,
+<code>&lt;=&gt;</code>, <code>hash</code></td>
+<td><strong>Supported:</strong> <code>#size</code>/<code>#length</code>
+are total element count (Array's are outer length); <code>#shape</code>,
+<code>#ndim</code>/<code>#rank</code>, <code>#empty?</code>,
+<code>#dtype</code>, <code>#strides</code>, <code>#contiguous?</code>,
+<code>#view?</code>. Enumerable supplies <code>count</code> and
+search-like behavior by iterating scalar values; do <strong>not</strong>
+equate it with Array structural equality or hashing. <strong>Implement
+next:</strong> define content equality and hashing only with explicit
+dtype/shape/NaN/view semantics.</td>
+</tr>
+<tr>
+<td>Enumerable/read-only transformations</td>
+<td><code>map</code>, <code>collect</code>, <code>filter</code>,
+<code>select</code>, <code>reject</code>, <code>take</code>,
+<code>drop</code>, <code>take_while</code>, <code>drop_while</code>,
+<code>all?</code>, <code>any?</code>, <code>none?</code>,
+<code>one?</code>, <code>sum</code>, <code>min</code>, <code>max</code>,
+<code>minmax</code>, <code>sort</code>, <code>uniq</code>,
+<code>reverse</code>, <code>rotate</code>, <code>flatten</code>,
+<code>transpose</code>, <code>zip</code>, <code>product</code>,
+<code>combination</code>, <code>permutation</code>,
+<code>repeated_combination</code>, <code>repeated_permutation</code>,
+<code>bsearch</code></td>
+<td><strong>Supported selectively:</strong> Enumerable
+<code>map</code>/<code>select</code> return Ruby Arrays of flat
+elements; native <code>#flatten</code> returns a rank-one
+<strong>independent Tensor copy</strong>, not an Array; native
+<code>#transpose</code> is rank-two matrix transpose copy, not
+Array-of-rows transpose. Native
+<code>#sum</code>/<code>#min</code>/<code>#max</code> are axis-aware
+numeric reductions (scalar results may unwrap), not Array's generic
+block/comparator semantics. <code>#mean</code> is Tensor-specific.
+<code>#permute</code> is an axis permutation view, not Array's
+enumeration of element orderings. <strong>Implement next:</strong>
+document any desired axis-aware map or <code>#take</code>; avoid
+pretending inherited Enumerable methods preserve tensor shape.</td>
+</tr>
+<tr>
+<td>In-place/structural changes</td>
+<td><code>&lt;&lt;</code>, <code>append</code>, <code>push</code>,
+<code>pop</code>, <code>shift</code>, <code>unshift</code>,
+<code>prepend</code>, <code>insert</code>, <code>delete</code>,
+<code>delete_at</code>, <code>delete_if</code>, <code>clear</code>,
+<code>replace</code>, <code>fill</code>, <code>concat</code>,
+<code>compact!</code>, <code>flatten!</code>, <code>map!</code>,
+<code>collect!</code>, <code>filter!</code>, <code>select!</code>,
+<code>reject!</code>, <code>reverse!</code>, <code>rotate!</code>,
+<code>shuffle!</code>, <code>sort!</code>, <code>uniq!</code>,
+<code>sort_by!</code>, <code>keep_if</code></td>
+<td><strong>Intentional incompatibility:</strong> no variable-length
+operations on fixed-shape numeric Tensor. Writable owned tensors support
+<code>#[]=</code>, <code>#relu!</code>; frozen tensors and read-only
+views reject mutation. <code>#reshape</code>, <code>#flatten</code>,
+<code>#transpose</code> are copies, while
+<code>#permute</code>/<code>#slice</code> create read-only shared views.
+Do not silently make <code>Array#fill</code>/<code>#map!</code> aliases
+without deciding copy-on-write, dtype conversion and view rules.</td>
+</tr>
+<tr>
+<td>Array-specific arithmetic/sets</td>
+<td><code>+</code>, <code>-</code>, <code>*</code>, <code>&amp;</code>,
+`</td>
+<td><code>, </code>union<code>, </code>intersection<code>, </code>difference<code>, </code>intersect?`</td>
+</tr>
+</tbody>
+</table>
+<h3 id="recommended-array-like-decisions">Recommended Array-like
+decisions</h3>
+<ol type="1">
+<li>Keep <code>#[]</code> scalar-at-complete-coordinate,
+<code>#each</code> logical flat enumeration, and <code>#first(n)</code>
+Enumerable flat selection; explicitly document that <code>#first</code>
+is a scalar (or nil on empty), not a row. Reserve range indexing for a
+separately designed shape-preserving API.</li>
+<li>Keep <code>#size</code>/<code>#length</code> as total element count,
+with <code>#shape[0]</code> for the outer axis length. Do not call
+Tensor a drop-in Array.</li>
+<li>Keep resizing methods absent, frozen/read-only behavior strict, and
+numeric casting explicit. Add only narrowly defined nonmutating
+collection convenience after testing empty/scalar/view cases.</li>
+</ol>
+<h2 id="matrixvector-gem-043-method-family-inventory">Matrix/Vector gem
+0.4.3: method-family inventory</h2>
+<p>The real <code>Matrix</code> owns constructor helpers
+<code>[]</code>, <code>rows</code>, <code>columns</code>,
+<code>build</code>,
+<code>identity</code>/<code>I</code>/<code>unit</code>,
+<code>zero</code>, <code>empty</code>, <code>diagonal</code>,
+<code>scalar</code>, row/column-vector factories and stacking/combine
+helpers. Real <code>Vector</code> owns <code>[]</code>,
+<code>elements</code>, <code>zero</code>, <code>basis</code>,
+<code>independent?</code>. <strong>Stdlib adapter</strong> provides
+their entire existing public surface unchanged: no global
+<code>::Matrix = Tensor</code> alias, no monkeypatch on
+<code>require 'tensor/matrix'</code>. Use
+<code>Tensor.from_matrix(m, dtype:)</code>/<code>Tensor.from_vector(v, dtype:)</code>
+and rank-appropriate <code>#to_matrix</code>/<code>#to_vector</code> for
+explicit copies; numeric Tensor dtypes reject Complex input and exact
+Rational values become floating approximations only when conversion is
+explicitly requested.</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Real stdlib methods, as reflected</th>
+<th>Tensor status and decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arithmetic/linear algebra</td>
+<td>Matrix <code>*</code>, <code>**</code>, <code>+</code>,
+<code>-</code>, <code>/</code>, <code>+@</code>, <code>-@</code>,
+<code>coerce</code>, <code>entrywise_product</code>,
+<code>hadamard_product</code>; <code>det</code>, <code>inverse</code>,
+<code>lup</code>, <code>eigen</code>/<code>eigensystem</code>,
+<code>trace</code>, <code>adjoint</code>, <code>cofactor</code>,
+<code>minor</code>; Vector <code>*</code>, <code>+</code>,
+<code>-</code>, <code>/</code>, <code>dot</code>,
+<code>inner_product</code>, <code>cross</code>, <code>angle_with</code>,
+<code>norm</code>, <code>normalize</code></td>
+<td><strong>Stdlib adapter</strong> retains exact Ruby
+Numeric/Integer/Rational/Complex semantics. Matrix source confirms
+<code>Matrix#*</code> dispatches scalar/Vector/Matrix and does matrix
+product; <code>Vector#*</code> handles scalar or Matrix, not a second
+Vector. <strong>Tensor supported differently:</strong>
+<code>Tensor#*</code> is elementwise broadcast;
+<code>#matmul</code>/<code>#multiply</code> are rank-two matrix product;
+<code>#det</code>/<code>#inverse</code>/<code>#solve</code>/<code>#cholesky</code>/<code>#qr</code>/<code>#svd</code>
+are limited native numerical functions, not drop-in stdlib equivalents.
+<code>Tensor#hadamard</code> is explicit elementwise product.
+<strong>Implement next:</strong> linear algebra coverage by documented
+shapes/dtypes/backends rather than shadowing every stdlib method.</td>
+</tr>
+<tr>
+<td>Indexing and enumeration</td>
+<td>Matrix <code>[]</code>, <code>[]=</code>, <code>row</code>,
+<code>column</code>, <code>rows</code>, <code>column_vectors</code>,
+<code>each</code>, <code>each_with_index</code>,
+<code>collect</code>/<code>map</code>, <code>minor</code>; Vector
+<code>[]</code>, <code>[]=</code>, <code>each</code>,
+<code>each2</code>, <code>collect2</code>, <code>map2</code>,
+<code>size</code>, <code>to_a</code>, <code>to_matrix</code></td>
+<td><strong>Stdlib adapter</strong> for true Matrix/Vector row/column
+behavior. Tensor indexed elements are scalars; Tensor <code>row</code>
+is rank-two only and returns an Array, whereas Matrix <code>row</code>
+returns a Vector. Tensor iteration is flat numeric. A Tensor view has
+separate read-only restrictions, not Matrix's mutation rules.
+<strong>Implement next:</strong> explicit <code>column</code> and
+row/column Tensor-copy accessors if needed; do not blur result
+types.</td>
+</tr>
+<tr>
+<td>Structural predicates/transforms</td>
+<td>Matrix <code>rank</code>, <code>square?</code>,
+<code>regular?</code>, <code>singular?</code>, <code>symmetric?</code>,
+<code>hermitian?</code>, <code>diagonal?</code>,
+<code>orthogonal?</code>, <code>unitary?</code>, triangular/permutation
+predicates, <code>transpose</code>/<code>t</code>, <code>round</code>,
+<code>real</code>/<code>imag</code>, stacking; Vector
+<code>magnitude</code>, <code>independent?</code>,
+<code>covector</code>, <code>round</code></td>
+<td><strong>Name collision:</strong> Matrix source computes
+<em>algebraic rank</em> by elimination; Tensor
+<code>#rank</code>/<code>#ndim</code> mean axis count (a singular 2×2
+Tensor is rank 2). Tensor rank-two
+<code>#t</code>/<code>#transpose</code> are copies;
+<code>#permute</code> is a read-only N-D view. Native determinant, etc.,
+should be judged by documented dtype and tolerance. <strong>Implement
+next:</strong> add matrix predicates only with explicit numerical
+tolerance and policy for NaN/singular inputs.</td>
+</tr>
+<tr>
+<td>Exact numeric and object behavior</td>
+<td>Matrix
+<code>elements_to_f</code>/<code>elements_to_i</code>/<code>elements_to_r</code>,
+<code>real?</code>, <code>conj</code>/<code>conjugate</code>,
+<code>imag</code>/<code>imaginary</code>, <code>eql?</code>,
+<code>hash</code>, <code>to_s</code>, <code>inspect</code>; Vector
+analogous conversion/equality</td>
+<td><strong>Stdlib adapter</strong> preserves exact Rational and Complex
+and Ruby object semantics. Tensor has only homogeneous
+float32/float64/int8/int16 storage, explicit
+<code>#astype</code>/<code>#to_dtype</code> and scalar
+<code>#to_f</code>/<code>#to_i</code>. No object, arbitrary precision,
+complex dtype, or exact Matrix/Vector parity is claimed.</td>
+</tr>
+</tbody>
+</table>
+<p><code>require 'tensor/matrix_acceleration'</code> offers a separate
+<strong>lexical refinement</strong>, not global replacement: for exact,
+nonempty Matrix objects whose entries are finite Ruby Floats and shapes
+fit, refined <code>Matrix#*</code> converts into a CPU float64 Tensor,
+multiplies, and converts back. Other operands use stdlib
+<code>super</code> (including Integer/Rational/Complex/Vector/scalar,
+empty and mismatch). Opting in is an explicit approximate-performance
+choice, not a promise that every Matrix operation is accelerated.</p>
+<h3 id="prioritized-implementable-follow-ups">Prioritized implementable
+follow-ups</h3>
+<ol type="1">
+<li>Publish concise examples distinguishing <code>Tensor#*</code>
+(elementwise), <code>Tensor#matmul</code> (linear product),
+<code>Matrix#*</code> (stdlib polymorphic product), and
+<code>Vector#*</code> (scalar/Matrix). This prevents silent mathematical
+mistakes.</li>
+<li>Extend well-specified axis-aware slicing and stable nonmutating
+iteration/access conveniences, with tests on rank zero, zero axes,
+noncontiguous views and frozen values before adding syntax sugar.</li>
+<li>Add explicit numeric comparisons/equality and safe dtype promotion
+where useful; do not inherit Array object equality, exact
+rational/complex semantics, or dynamic resizing by accident.</li>
+<li>Keep standard Matrix/Vector as the exact-numeric fallback and keep
+accelerators opt-in. Audit each new algorithm's shape, dtype,
+finite/nonfinite and device behavior independently; neither this
+inventory nor the current suite proves full Array/Matrix/NumPy
+conformance.</li>
+</ol>
+<h2 id="n-d-compatibility-additions-after-this-audit">N-D compatibility
+additions after this audit</h2>
+<p><code>fetch</code>, <code>dig</code>, rank-one
+<code>values_at</code>, <code>each_index</code>,
+<code>reverse_each</code>, <code>reverse</code>, and
+<code>map_values</code> are implemented and tested. Fetch requires a
+complete coordinate for ranks other than one. <code>reverse</code> uses
+the outer axis; <code>reverse_each</code> traverses flat scalars. Matrix
+helpers now include <code>column</code>, <code>diagonal</code>,
+<code>trace</code>, and <code>square?</code>; vector helpers include
+<code>dot</code>, <code>norm</code>, and <code>normalize</code>. CPU
+<code>matmul</code> also accepts broadcastable leading batch axes. These
+additions do not make Tensor a drop-in substitute for Array, Matrix, or
+Vector.</p>
+<h2 id="exact-reflected-class-owned-inventory-ruby-348-matrix-043">Exact
+reflected class-owned inventory (Ruby 3.4.8; matrix 0.4.3)</h2>
+<p>The following lists transcribe sorted
+<code>klass.public_instance_methods(false)</code> on this checkout's
+Ruby 3.4.8 with matrix 0.4.3 loaded. The <strong>direct</strong>,
+<strong>inherited</strong>, and <strong>absent</strong> lists partition
+each class's exact owned list by whether the name appears on
+<code>Tensor.public_instance_methods(false)</code>, appears only on its
+full public method set, or is not exposed. A shared method <em>name</em>
+does not establish matching semantics; inherited
+<code>Object</code>/<code>Kernel</code>/<code>Enumerable</code> methods
+may also differ from class-owned Array/Matrix/Vector implementations.
+<code>singleton_methods(false)</code> lists class-owned factory names
+separately.</p>
+<h3 id="array-all-110-owned-instance-names">Array: all 110 owned
+instance names</h3>
+<p><code>&amp;</code>, <code>*</code>, <code>+</code>, <code>-</code>,
+<code>&lt;&lt;</code>, <code>&lt;=&gt;</code>, <code>==</code>,
+<code>[]</code>, <code>[]=</code>, <code>all?</code>, <code>any?</code>,
+<code>append</code>, <code>assoc</code>, <code>at</code>,
+<code>bsearch</code>, <code>bsearch_index</code>, <code>clear</code>,
+<code>collect</code>, <code>collect!</code>, <code>combination</code>,
+<code>compact</code>, <code>compact!</code>, <code>concat</code>,
+<code>count</code>, <code>cycle</code>, <code>deconstruct</code>,
+<code>delete</code>, <code>delete_at</code>, <code>delete_if</code>,
+<code>difference</code>, <code>dig</code>, <code>drop</code>,
+<code>drop_while</code>, <code>each</code>, <code>each_index</code>,
+<code>empty?</code>, <code>eql?</code>, <code>fetch</code>,
+<code>fetch_values</code>, <code>fill</code>, <code>filter</code>,
+<code>filter!</code>, <code>find_index</code>, <code>first</code>,
+<code>flatten</code>, <code>flatten!</code>, <code>freeze</code>,
+<code>hash</code>, <code>include?</code>, <code>index</code>,
+<code>insert</code>, <code>inspect</code>, <code>intersect?</code>,
+<code>intersection</code>, <code>join</code>, <code>keep_if</code>,
+<code>last</code>, <code>length</code>, <code>map</code>,
+<code>map!</code>, <code>max</code>, <code>min</code>,
+<code>minmax</code>, <code>none?</code>, <code>one?</code>,
+<code>pack</code>, <code>permutation</code>, <code>pop</code>,
+<code>prepend</code>, <code>product</code>, <code>push</code>,
+<code>rassoc</code>, <code>reject</code>, <code>reject!</code>,
+<code>repeated_combination</code>, <code>repeated_permutation</code>,
+<code>replace</code>, <code>reverse</code>, <code>reverse!</code>,
+<code>reverse_each</code>, <code>rindex</code>, <code>rotate</code>,
+<code>rotate!</code>, <code>sample</code>, <code>select</code>,
+<code>select!</code>, <code>shift</code>, <code>shuffle</code>,
+<code>shuffle!</code>, <code>size</code>, <code>slice</code>,
+<code>slice!</code>, <code>sort</code>, <code>sort!</code>,
+<code>sort_by!</code>, <code>sum</code>, <code>take</code>,
+<code>take_while</code>, <code>to_a</code>, <code>to_ary</code>,
+<code>to_h</code>, <code>to_s</code>, <code>transpose</code>,
+<code>union</code>, <code>uniq</code>, <code>uniq!</code>,
+<code>unshift</code>, <code>values_at</code>, <code>zip</code>,
+<code>|</code>.</p>
+<ul>
+<li><strong>Direct names on Tensor (23):</strong> <code>*</code>,
+<code>+</code>, <code>-</code>, <code>[]</code>, <code>[]=</code>,
+<code>dig</code>, <code>each</code>, <code>each_index</code>,
+<code>empty?</code>, <code>fetch</code>, <code>flatten</code>,
+<code>inspect</code>, <code>length</code>, <code>max</code>,
+<code>min</code>, <code>reverse</code>, <code>reverse_each</code>,
+<code>size</code>, <code>slice</code>, <code>sum</code>,
+<code>to_a</code>, <code>transpose</code>, <code>values_at</code>.
+(Names alone do not establish semantic equivalence.)</li>
+<li><strong>Inherited names on Tensor (30):</strong>
+<code>&lt;=&gt;</code>, <code>==</code>, <code>all?</code>,
+<code>any?</code>, <code>collect</code>, <code>compact</code>,
+<code>count</code>, <code>cycle</code>, <code>drop</code>,
+<code>drop_while</code>, <code>eql?</code>, <code>filter</code>,
+<code>find_index</code>, <code>first</code>, <code>freeze</code>,
+<code>hash</code>, <code>include?</code>, <code>map</code>,
+<code>minmax</code>, <code>none?</code>, <code>one?</code>,
+<code>reject</code>, <code>select</code>, <code>sort</code>,
+<code>take</code>, <code>take_while</code>, <code>to_h</code>,
+<code>to_s</code>, <code>uniq</code>, <code>zip</code>. (These are not
+Array-owned implementations.)</li>
+<li><strong>Not exposed on Tensor (57):</strong> <code>&amp;</code>,
+<code>&lt;&lt;</code>, <code>append</code>, <code>assoc</code>,
+<code>at</code>, <code>bsearch</code>, <code>bsearch_index</code>,
+<code>clear</code>, <code>collect!</code>, <code>combination</code>,
+<code>compact!</code>, <code>concat</code>, <code>deconstruct</code>,
+<code>delete</code>, <code>delete_at</code>, <code>delete_if</code>,
+<code>difference</code>, <code>fetch_values</code>, <code>fill</code>,
+<code>filter!</code>, <code>flatten!</code>, <code>index</code>,
+<code>insert</code>, <code>intersect?</code>, <code>intersection</code>,
+<code>join</code>, <code>keep_if</code>, <code>last</code>,
+<code>map!</code>, <code>pack</code>, <code>permutation</code>,
+<code>pop</code>, <code>prepend</code>, <code>product</code>,
+<code>push</code>, <code>rassoc</code>, <code>reject!</code>,
+<code>repeated_combination</code>, <code>repeated_permutation</code>,
+<code>replace</code>, <code>reverse!</code>, <code>rindex</code>,
+<code>rotate</code>, <code>rotate!</code>, <code>sample</code>,
+<code>select!</code>, <code>shift</code>, <code>shuffle</code>,
+<code>shuffle!</code>, <code>slice!</code>, <code>sort!</code>,
+<code>sort_by!</code>, <code>to_ary</code>, <code>union</code>,
+<code>uniq!</code>, <code>unshift</code>, <code>|</code>.</li>
+<li><strong>Array class-owned singleton methods (3):</strong>
+<code>[]</code>, <code>new</code>, <code>try_convert</code>. The same
+names on Tensor (<code>[]</code>, <code>new</code>) have tensor
+construction contracts, and there is no
+<code>Tensor.try_convert</code>.</li>
+</ul>
+<p><strong>Rank-one behavior with close Array correspondence:</strong>
+<code>#each</code> and Enumerable
+<code>#map</code>/<code>#collect</code> yield flat scalar values and
+Array results; <code>#each_index</code> yields flat nonnegative integer
+offsets; <code>#first</code>/<code>#first(n)</code> select scalar(s) via
+Enumerable; <code>#fetch(index, default)</code>/block,
+<code>#values_at(*indices)</code>, <code>#reverse</code>,
+<code>#reverse_each</code>, <code>#dig(index)</code>, and
+<code>#empty?</code> align for ordinary valid 1-D indices. Rank-one
+<code>#to_a</code> creates an Array of numerical values. This is
+<strong>not</strong> a blanket equivalence: <code>#reverse</code>
+returns Tensor, not Array; <code>#[]</code> requires exactly one scalar
+coordinate, never ranges; <code>#fetch</code> accepts an explicit
+coordinate array too; <code>#flatten</code> returns Tensor;
+<code>#sum</code>/<code>#min</code>/<code>#max</code> are numeric
+reductions; <code>#length</code>/<code>#size</code> match Array's length
+only at rank one; tensor dtypes/casting and error classes differ. For
+rank &gt; 1, <code>#fetch([coordinates], fallback)</code> and
+<code>#dig(*complete_coordinates)</code> require full coordinates,
+<code>#values_at</code> rejects unless flattened explicitly,
+<code>#reverse</code> flips the <em>outer</em> axis, and
+<code>#each_index</code>/<code>#reverse_each</code> use flattened order.
+Rank-zero scalar and zero-axis behavior require their own contracts.</p>
+<p><strong>Other collisions to avoid mistaking for parity:</strong>
+Tensor <code>#*</code> multiplies elementwise (Array repeats or joins),
+<code>#+</code>/<code>#-</code> are broadcast numeric operations (Array
+concatenates/subtracts elements), <code>#slice</code> returns a
+read-only N-D view with keyword arguments (Array slices by index/range),
+<code>#transpose</code> is rank-two matrix transpose (Array swaps
+rectangular nested arrays), and <code>#size</code>/<code>#length</code>
+count <em>all</em> tensor elements. <code>#[]=</code> writes numeric
+cells of owned storage, not structural replacement or resizing.
+Inherited <code>==</code>, <code>&lt;=&gt;</code>, <code>eql?</code>,
+and <code>hash</code> do not implement Array's structural comparison;
+inherited Enumerable <code>to_h</code>, <code>compact</code>,
+<code>sort</code>, <code>zip</code>, <code>minmax</code> etc. should be
+checked by their own contracts, not counted as Array parity.</p>
+<h3 id="matrix-all-94-owned-instance-names">Matrix: all 94 owned
+instance names</h3>
+<p><code>*</code>, <code>**</code>, <code>+</code>, <code>+@</code>,
+<code>-</code>, <code>-@</code>, <code>/</code>, <code>==</code>,
+<code>[]</code>, <code>[]=</code>, <code>abs</code>,
+<code>adjoint</code>, <code>adjugate</code>,
+<code>antisymmetric?</code>, <code>coerce</code>, <code>cofactor</code>,
+<code>cofactor_expansion</code>, <code>collect</code>,
+<code>collect!</code>, <code>column</code>, <code>column_count</code>,
+<code>column_size</code>, <code>column_vectors</code>,
+<code>combine</code>, <code>component</code>, <code>conj</code>,
+<code>conjugate</code>, <code>det</code>, <code>det_e</code>,
+<code>determinant</code>, <code>determinant_e</code>,
+<code>diagonal?</code>, <code>each</code>, <code>each_with_index</code>,
+<code>eigen</code>, <code>eigensystem</code>, <code>element</code>,
+<code>elements_to_f</code>, <code>elements_to_i</code>,
+<code>elements_to_r</code>, <code>empty?</code>,
+<code>entrywise_product</code>, <code>eql?</code>,
+<code>find_index</code>, <code>first_minor</code>, <code>freeze</code>,
+<code>hadamard_product</code>, <code>hash</code>,
+<code>hermitian?</code>, <code>hstack</code>, <code>imag</code>,
+<code>imaginary</code>, <code>index</code>, <code>inspect</code>,
+<code>inv</code>, <code>inverse</code>, <code>laplace_expansion</code>,
+<code>lower_triangular?</code>, <code>lup</code>,
+<code>lup_decomposition</code>, <code>map</code>, <code>map!</code>,
+<code>minor</code>, <code>normal?</code>, <code>orthogonal?</code>,
+<code>permutation?</code>, <code>rank</code>, <code>rank_e</code>,
+<code>real</code>, <code>real?</code>, <code>rect</code>,
+<code>rectangular</code>, <code>regular?</code>,
+<code>rotate_entries</code>, <code>round</code>, <code>row</code>,
+<code>row_count</code>, <code>row_size</code>, <code>row_vectors</code>,
+<code>singular?</code>, <code>skew_symmetric?</code>,
+<code>square?</code>, <code>symmetric?</code>, <code>t</code>,
+<code>to_a</code>, <code>to_matrix</code>, <code>to_s</code>,
+<code>tr</code>, <code>trace</code>, <code>transpose</code>,
+<code>unitary?</code>, <code>upper_triangular?</code>,
+<code>vstack</code>, <code>zero?</code>.</p>
+<ul>
+<li><strong>Direct name overlaps on Tensor (27):</strong>
+<code>*</code>, <code>+</code>, <code>-</code>, <code>-@</code>,
+<code>/</code>, <code>[]</code>, <code>[]=</code>, <code>abs</code>,
+<code>coerce</code>, <code>column</code>, <code>column_count</code>,
+<code>det</code>, <code>determinant</code>, <code>each</code>,
+<code>empty?</code>, <code>inspect</code>, <code>inv</code>,
+<code>inverse</code>, <code>rank</code>, <code>row</code>,
+<code>row_count</code>, <code>square?</code>, <code>t</code>,
+<code>to_a</code>, <code>to_matrix</code>, <code>trace</code>,
+<code>transpose</code>. (Some are significantly different
+operations.)</li>
+<li><strong>Inherited name overlaps on Tensor (9):</strong>
+<code>==</code>, <code>collect</code>, <code>each_with_index</code>,
+<code>eql?</code>, <code>find_index</code>, <code>freeze</code>,
+<code>hash</code>, <code>map</code>, <code>to_s</code>.</li>
+<li><strong>Absent from Tensor (58):</strong> <code>**</code>,
+<code>+@</code>, <code>adjoint</code>, <code>adjugate</code>,
+<code>antisymmetric?</code>, <code>cofactor</code>,
+<code>cofactor_expansion</code>, <code>collect!</code>,
+<code>column_size</code>, <code>column_vectors</code>,
+<code>combine</code>, <code>component</code>, <code>conj</code>,
+<code>conjugate</code>, <code>det_e</code>, <code>determinant_e</code>,
+<code>diagonal?</code>, <code>eigen</code>, <code>eigensystem</code>,
+<code>element</code>, <code>elements_to_f</code>,
+<code>elements_to_i</code>, <code>elements_to_r</code>,
+<code>entrywise_product</code>, <code>first_minor</code>,
+<code>hadamard_product</code>, <code>hermitian?</code>,
+<code>hstack</code>, <code>imag</code>, <code>imaginary</code>,
+<code>index</code>, <code>laplace_expansion</code>,
+<code>lower_triangular?</code>, <code>lup</code>,
+<code>lup_decomposition</code>, <code>map!</code>, <code>minor</code>,
+<code>normal?</code>, <code>orthogonal?</code>,
+<code>permutation?</code>, <code>rank_e</code>, <code>real</code>,
+<code>real?</code>, <code>rect</code>, <code>rectangular</code>,
+<code>regular?</code>, <code>rotate_entries</code>, <code>round</code>,
+<code>row_size</code>, <code>row_vectors</code>, <code>singular?</code>,
+<code>skew_symmetric?</code>, <code>symmetric?</code>, <code>tr</code>,
+<code>unitary?</code>, <code>upper_triangular?</code>,
+<code>vstack</code>, <code>zero?</code>.</li>
+<li><strong>Matrix class-owned singleton methods (16):</strong>
+<code>I</code>, <code>[]</code>, <code>build</code>,
+<code>column_vector</code>, <code>columns</code>, <code>combine</code>,
+<code>diagonal</code>, <code>empty</code>, <code>hstack</code>,
+<code>identity</code>, <code>row_vector</code>, <code>rows</code>,
+<code>scalar</code>, <code>unit</code>, <code>vstack</code>,
+<code>zero</code>. <code>Tensor.[]</code>, <code>.build</code>,
+<code>.diagonal</code>, <code>.scalar</code> are separate numeric tensor
+factories, <strong>not</strong> Matrix aliases;
+<code>Tensor::Matrix</code> is the real class and retains all 16
+unmodified.</li>
+</ul>
+<p><strong>Particularly significant direct overlaps:</strong>
+<code>Matrix#rank</code> is algebraic rank versus Tensor dimension
+count; <code>Matrix#*</code> multiplies a matrix, Vector or scalar
+versus Tensor elementwise broadcast product; <code>Matrix#row</code>
+returns Vector while Tensor <code>#row</code> returns Array; Tensor
+<code>#column</code> also returns Array; <code>Matrix#trace</code> is a
+matrix-gem operation whereas Tensor accumulates a Ruby Float with
+optional offset; Tensor <code>#square?</code> is rank-two-only. Methods
+<code>#det</code>/<code>#inverse</code> and <code>#t</code> exist on
+both but differ in dtype/precision/input acceptance and result contract.
+The adapter <code>Tensor::Matrix = ::Matrix</code> supplies the
+<strong>entire original Matrix surface</strong> regardless of these
+Tensor overlaps; no broad native parity follows.</p>
+<h3 id="vector-all-44-owned-instance-names">Vector: all 44 owned
+instance names</h3>
+<p><code>*</code>, <code>+</code>, <code>+@</code>, <code>-</code>,
+<code>-@</code>, <code>/</code>, <code>==</code>, <code>[]</code>,
+<code>[]=</code>, <code>angle_with</code>, <code>coerce</code>,
+<code>collect</code>, <code>collect!</code>, <code>collect2</code>,
+<code>component</code>, <code>covector</code>, <code>cross</code>,
+<code>cross_product</code>, <code>dot</code>, <code>each</code>,
+<code>each2</code>, <code>element</code>, <code>elements_to_f</code>,
+<code>elements_to_i</code>, <code>elements_to_r</code>,
+<code>eql?</code>, <code>freeze</code>, <code>hash</code>,
+<code>independent?</code>, <code>inner_product</code>,
+<code>inspect</code>, <code>magnitude</code>, <code>map</code>,
+<code>map!</code>, <code>map2</code>, <code>norm</code>,
+<code>normalize</code>, <code>r</code>, <code>round</code>,
+<code>size</code>, <code>to_a</code>, <code>to_matrix</code>,
+<code>to_s</code>, <code>zero?</code>.</p>
+<ul>
+<li><strong>Direct name overlaps on Tensor (16):</strong>
+<code>*</code>, <code>+</code>, <code>-</code>, <code>-@</code>,
+<code>/</code>, <code>[]</code>, <code>[]=</code>, <code>coerce</code>,
+<code>dot</code>, <code>each</code>, <code>inspect</code>,
+<code>norm</code>, <code>normalize</code>, <code>size</code>,
+<code>to_a</code>, <code>to_matrix</code>. (Overlaps are not
+exact-numeric parity.)</li>
+<li><strong>Inherited name overlaps on Tensor (7):</strong>
+<code>==</code>, <code>collect</code>, <code>eql?</code>,
+<code>freeze</code>, <code>hash</code>, <code>map</code>,
+<code>to_s</code>.</li>
+<li><strong>Absent from Tensor (21):</strong> <code>+@</code>,
+<code>angle_with</code>, <code>collect!</code>, <code>collect2</code>,
+<code>component</code>, <code>covector</code>, <code>cross</code>,
+<code>cross_product</code>, <code>each2</code>, <code>element</code>,
+<code>elements_to_f</code>, <code>elements_to_i</code>,
+<code>elements_to_r</code>, <code>independent?</code>,
+<code>inner_product</code>, <code>magnitude</code>, <code>map!</code>,
+<code>map2</code>, <code>r</code>, <code>round</code>,
+<code>zero?</code>.</li>
+<li><strong>Vector class-owned singleton methods (5):</strong>
+<code>[]</code>, <code>basis</code>, <code>elements</code>,
+<code>independent?</code>, <code>zero</code>. Tensor <code>.[]</code> is
+a separate constructor; <code>Tensor::Vector</code> is the actual Vector
+class and retains all five.</li>
+</ul>
+<p><code>Vector#dot</code>/<code>#inner_product</code> can use exact
+Ruby Numeric values, while Tensor <code>#dot</code> uses float64
+accumulation over rank-one tensors, and
+<code>#norm</code>/<code>#normalize</code> use Tensor's explicitly
+documented float64 numeric behavior. <code>Vector#to_matrix</code>
+constructs an oriented matrix according to the stdlib contract; Tensor
+<code>#to_matrix</code> requires rank two and rank-one tensors must use
+<code>#to_vector</code>. Vector <code>#*</code> also has scalar/Matrix
+dispatch rather than elementwise broadcast.
+<code>Tensor::Vector = ::Vector</code> retains <strong>all</strong>
+original Vector behavior, independently of Tensor implementations.</p>
+</main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

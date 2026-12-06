@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Translate NumPy habits to Ruby-first TensorRB, with compatibility notes."><title>NumPy to TensorRB — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body>
+<a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html" aria-current="page">NumPy migration</a><a href="c-api.html">C API</a></nav></header>
+<main id="main" class="wrap"><div class="api-intro"><span class="eyebrow">Migration guide</span><h1>Think in tensors.<br>Write in Ruby.</h1><p class="lead">Rank is the number of axes, not a special kind of container. Scalars, vectors, matrices, and batches are ranks zero, one, two, and higher of the same type.</p><p class="callout"><strong>Development preview.</strong> These examples assume the newer checkout, not <a href="index.html#install">RubyGems 0.2.0</a>.</p></div>
+<section class="api-group" id="recipes"><h2>NumPy recipes in Ruby</h2>
+<article class="api-item"><h3>Creation: keep the shape visible</h3><pre><code># np.ones(5)                    # NumPy defaults to float64
+Tensor.ones(5)                  # TensorRB defaults to float32
+Tensor.ones(5, dtype: :float64) # Match NumPy precision explicitly
+Tensor.zeros([2, 3, 4])         # Rank three
+Tensor.scalar(2)               # Rank zero
+Tensor[[1, 2], [3, 4]]         # Ruby literal for a rank-two tensor
+Tensor.generate([2, 3]) { |row, col| row * 10 + col }</code></pre><p>For a fixed number of evenly spaced samples, use <code>Tensor.linspace(0, 1, 5)</code>. For a half-open stepped interval, use <code>Tensor.arange(0, 8, 2)</code>; ordinary Ruby ranges also work when a sequence doesn't need tensor storage.</p></article>
+<article class="api-item"><h3>Shape, views, and axes</h3><pre><code>x = Tensor.arange(24).reshape(2, 3, 4)
+x[1, 2, 3]                          # One point, 23.0
+x.slice(axis: 1, start: 0, length: 2) # Read-only view, shape [2, 2, 4]
+x.permute(2, 0, 1)                 # Axis permutation, shape [4, 2, 3]
+x.expand_dims(-1).squeeze(axis: -1)
+Tensor.stack([x, x], axis: 0)      # New axis: [2, 2, 3, 4]</code></pre><p>Unlike NumPy, TensorRB's <code>reshape</code> is a copy. Slices and permutations are explicit read-only views. Fancy and boolean indexing are not drop-in ports.</p></article>
+<article class="api-item"><h3>Broadcasting, reduction, and products</h3><pre><code>x + Tensor[10, 20, 30, 40]        # Align trailing axes
+x.mean(axis: -1, keepdims: true)    # Shape [2, 3, 1]
+x.mean                              # Ruby Float
+x.mean(as: :tensor)                 # Rank-zero Tensor
+a = Tensor[[1, 2], [3, 4]]
+a * a                              # Elementwise
+a.matmul(a)                        # Matrix product</code></pre><p>CPU matmul broadcasts batch axes before the last two axes, so <code>[batch, m, k]</code> multiplied by <code>[k, n]</code> gives <code>[batch, m, n]</code>. Rank-one inputs are not implicitly promoted; use <code>dot</code> for vectors. Metal and ANE remain rank-two only. There is no ufunc registry or general dtype promotion.</p></article>
+<article class="api-item"><h3>Random, linear algebra, and disk formats</h3><pre><code>require "tensor/random"
+Tensor.randn([3, 2], seed: 42)
+a.solve(Tensor[1, 2])
+a.det
+require "tensor/npy"
+a.save_npy("sample.npy")
+Tensor.load_npy("sample.npy")</code></pre><p>Seeded results use Ruby's RNG, not NumPy's generator. QR/SVD need Accelerate today. NPY I/O supports selected numeric dtypes in row-major order; it does not deserialize pickle, object arrays, or NPZ archives.</p></article></section>
+<section class="api-group" id="ruby-compatibility"><h2>Ruby Array and Matrix compatibility</h2><ul><li>Tensor has homogeneous numeric storage and a rectangular shape. On a multidimensional Tensor, <code>size</code>, <code>length</code>, <code>each</code>, and <code>first</code> address the flattened logical sequence. Use <code>shape.first</code> for the outer axis length.</li><li>Use <code>to_a</code> for Ruby's fully resizable nested Array semantics, including heterogeneous objects and methods such as <code>push</code> and <code>delete</code>. <code>Array#*</code> repetition/join does not map to tensor arithmetic.</li><li>Use <code>require "tensor/matrix"</code> and <code>Tensor::Matrix</code> / <code>Tensor::Vector</code> for original stdlib behavior. These are the actual standard classes. Convert deliberately with <code>Tensor.from_matrix(matrix, dtype: :float64)</code> or <code>to_matrix</code>. Matrix <code>*</code> multiplies matrices; Tensor <code>*</code> is elementwise. Matrix <code>rank</code> is algebraic rank; prefer <code>ndim</code> for tensor order.</li></ul></section>
+<section class="api-group" id="scope"><h2>What we don't mirror</h2><p>TensorRB follows the structure of <a href="https://numpy.org/doc/stable/reference/index.html">NumPy's reference</a> and <a href="https://numpy.org/doc/stable/user/index.html">user guide</a> where it helps learners. It does not aim to copy every free function, Python subclass protocol, masked/structured/object array, FFT, polynomial, or C ABI. See the <a href="tutorials.html">tutorials</a> for native Ruby workflows and the <a href="c-api.html">C API</a> for MRI interoperability.</p><p>For a deeper inventory, see the <a href="numpy-audit.html">NumPy API audit</a> and the <a href="compatibility.html">Ruby Array, Matrix and Vector method ledger</a>.</p></section></main>
+<footer class="wrap footer"><span>TensorRB · NumPy migration</span><div class="footer-links"><a href="tutorials.html">Tutorials</a><a href="api.html">Ruby API</a><a href="https://github.com/metacritical/tensor">Source ↗</a></div></footer></body></html>

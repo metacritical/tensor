@@ -15,7 +15,10 @@ x[1, 2, 3]                          # One point, 23.0
 x.slice(axis: 1, start: 0, length: 2) # Read-only view, shape [2, 2, 4]
 x.permute(2, 0, 1)                 # Axis permutation, shape [4, 2, 3]
 x.expand_dims(-1).squeeze(axis: -1)
-Tensor.stack([x, x], axis: 0)      # New axis: [2, 2, 3, 4]</code></pre><p>Unlike NumPy, TensorRB's <code>reshape</code> is a copy. Slices and permutations are explicit read-only views. Fancy and boolean indexing are not drop-in ports.</p></article>
+x.select_axis(1, axis: 0)          # Basic integer selection, read-only view
+x.gather([1, 0, 1], axis: 0)       # np.take(x, [1, 0, 1], axis=0)
+x.move_axis(0, -1)                # np.moveaxis(x, 0, -1)
+Tensor.stack([x, x], axis: 0)      # New axis: [2, 2, 3, 4]</code></pre><p>Unlike NumPy, TensorRB's <code>reshape</code> is a copy. Slices and permutations are explicit read-only views. <code>gather</code> handles integer indexing along one explicitly named axis. Combined fancy indexing and boolean indexing are not drop-in ports. For a rotation, Ruby <code>rotate(n, axis:)</code> corresponds to NumPy <code>roll(x, -n, axis=…)</code>.</p></article>
 <article class="api-item"><h3>Broadcasting, reduction, and products</h3><pre><code>x + Tensor[10, 20, 30, 40]        # Align trailing axes
 x.mean(axis: -1, keepdims: true)    # Shape [2, 3, 1]
 x.mean                              # Ruby Float

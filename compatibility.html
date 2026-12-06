@@ -375,15 +375,16 @@ instance names</h3>
 <code>unshift</code>, <code>values_at</code>, <code>zip</code>,
 <code>|</code>.</p>
 <ul>
-<li><strong>Direct names on Tensor (23):</strong> <code>*</code>,
+<li><strong>Direct names on Tensor (27):</strong> <code>*</code>,
 <code>+</code>, <code>-</code>, <code>[]</code>, <code>[]=</code>,
-<code>dig</code>, <code>each</code>, <code>each_index</code>,
-<code>empty?</code>, <code>fetch</code>, <code>flatten</code>,
-<code>inspect</code>, <code>length</code>, <code>max</code>,
+<code>at</code>, <code>dig</code>, <code>each</code>,
+<code>each_index</code>, <code>empty?</code>, <code>fetch</code>,
+<code>fetch_values</code>, <code>flatten</code>, <code>inspect</code>,
+<code>last</code>, <code>length</code>, <code>max</code>,
 <code>min</code>, <code>reverse</code>, <code>reverse_each</code>,
-<code>size</code>, <code>slice</code>, <code>sum</code>,
-<code>to_a</code>, <code>transpose</code>, <code>values_at</code>.
-(Names alone do not establish semantic equivalence.)</li>
+<code>rotate</code>, <code>size</code>, <code>slice</code>,
+<code>sum</code>, <code>to_a</code>, <code>transpose</code>,
+<code>values_at</code>.</li>
 <li><strong>Inherited names on Tensor (30):</strong>
 <code>&lt;=&gt;</code>, <code>==</code>, <code>all?</code>,
 <code>any?</code>, <code>collect</code>, <code>compact</code>,
@@ -394,28 +395,26 @@ instance names</h3>
 <code>minmax</code>, <code>none?</code>, <code>one?</code>,
 <code>reject</code>, <code>select</code>, <code>sort</code>,
 <code>take</code>, <code>take_while</code>, <code>to_h</code>,
-<code>to_s</code>, <code>uniq</code>, <code>zip</code>. (These are not
-Array-owned implementations.)</li>
-<li><strong>Not exposed on Tensor (57):</strong> <code>&amp;</code>,
+<code>to_s</code>, <code>uniq</code>, <code>zip</code>.</li>
+<li><strong>Not exposed on Tensor (53):</strong> <code>&amp;</code>,
 <code>&lt;&lt;</code>, <code>append</code>, <code>assoc</code>,
-<code>at</code>, <code>bsearch</code>, <code>bsearch_index</code>,
-<code>clear</code>, <code>collect!</code>, <code>combination</code>,
-<code>compact!</code>, <code>concat</code>, <code>deconstruct</code>,
-<code>delete</code>, <code>delete_at</code>, <code>delete_if</code>,
-<code>difference</code>, <code>fetch_values</code>, <code>fill</code>,
-<code>filter!</code>, <code>flatten!</code>, <code>index</code>,
-<code>insert</code>, <code>intersect?</code>, <code>intersection</code>,
-<code>join</code>, <code>keep_if</code>, <code>last</code>,
+<code>bsearch</code>, <code>bsearch_index</code>, <code>clear</code>,
+<code>collect!</code>, <code>combination</code>, <code>compact!</code>,
+<code>concat</code>, <code>deconstruct</code>, <code>delete</code>,
+<code>delete_at</code>, <code>delete_if</code>, <code>difference</code>,
+<code>fill</code>, <code>filter!</code>, <code>flatten!</code>,
+<code>index</code>, <code>insert</code>, <code>intersect?</code>,
+<code>intersection</code>, <code>join</code>, <code>keep_if</code>,
 <code>map!</code>, <code>pack</code>, <code>permutation</code>,
 <code>pop</code>, <code>prepend</code>, <code>product</code>,
 <code>push</code>, <code>rassoc</code>, <code>reject!</code>,
 <code>repeated_combination</code>, <code>repeated_permutation</code>,
 <code>replace</code>, <code>reverse!</code>, <code>rindex</code>,
-<code>rotate</code>, <code>rotate!</code>, <code>sample</code>,
-<code>select!</code>, <code>shift</code>, <code>shuffle</code>,
-<code>shuffle!</code>, <code>slice!</code>, <code>sort!</code>,
-<code>sort_by!</code>, <code>to_ary</code>, <code>union</code>,
-<code>uniq!</code>, <code>unshift</code>, <code>|</code>.</li>
+<code>rotate!</code>, <code>sample</code>, <code>select!</code>,
+<code>shift</code>, <code>shuffle</code>, <code>shuffle!</code>,
+<code>slice!</code>, <code>sort!</code>, <code>sort_by!</code>,
+<code>to_ary</code>, <code>union</code>, <code>uniq!</code>,
+<code>unshift</code>, <code>|</code>.</li>
 <li><strong>Array class-owned singleton methods (3):</strong>
 <code>[]</code>, <code>new</code>, <code>try_convert</code>. The same
 names on Tensor (<code>[]</code>, <code>new</code>) have tensor
@@ -433,9 +432,12 @@ Enumerable; <code>#fetch(index, default)</code>/block,
 <code>#empty?</code> align for ordinary valid 1-D indices. Rank-one
 <code>#to_a</code> creates an Array of numerical values. This is
 <strong>not</strong> a blanket equivalence: <code>#reverse</code>
-returns Tensor, not Array; <code>#[]</code> requires exactly one scalar
-coordinate, never ranges; <code>#fetch</code> accepts an explicit
-coordinate array too; <code>#flatten</code> returns Tensor;
+returns Tensor, not Array; rank-one <code>#[]</code> accepts a scalar
+index, Range, or start/length (slices return Tensor copies); higher
+ranks still require complete coordinates; <code>#at</code>,
+<code>#last</code>, and <code>#fetch_values</code> are available;
+<code>#fetch</code> accepts an explicit coordinate array too;
+<code>#flatten</code> returns Tensor;
 <code>#sum</code>/<code>#min</code>/<code>#max</code> are numeric
 reductions; <code>#length</code>/<code>#size</code> match Array's length
 only at rank one; tensor dtypes/casting and error classes differ. For
@@ -449,7 +451,8 @@ Rank-zero scalar and zero-axis behavior require their own contracts.</p>
 Tensor <code>#*</code> multiplies elementwise (Array repeats or joins),
 <code>#+</code>/<code>#-</code> are broadcast numeric operations (Array
 concatenates/subtracts elements), <code>#slice</code> returns a
-read-only N-D view with keyword arguments (Array slices by index/range),
+read-only N-D view with keyword arguments (Array slices by index/range;
+Tensor rank-one <code>#[]</code> provides copies),
 <code>#transpose</code> is rank-two matrix transpose (Array swaps
 rectangular nested arrays), and <code>#size</code>/<code>#length</code>
 count <em>all</em> tensor elements. <code>#[]=</code> writes numeric
@@ -497,44 +500,42 @@ instance names</h3>
 <code>unitary?</code>, <code>upper_triangular?</code>,
 <code>vstack</code>, <code>zero?</code>.</p>
 <ul>
-<li><strong>Direct name overlaps on Tensor (27):</strong>
+<li><strong>Direct name overlaps on Tensor (31):</strong>
 <code>*</code>, <code>+</code>, <code>-</code>, <code>-@</code>,
 <code>/</code>, <code>[]</code>, <code>[]=</code>, <code>abs</code>,
 <code>coerce</code>, <code>column</code>, <code>column_count</code>,
-<code>det</code>, <code>determinant</code>, <code>each</code>,
-<code>empty?</code>, <code>inspect</code>, <code>inv</code>,
-<code>inverse</code>, <code>rank</code>, <code>row</code>,
-<code>row_count</code>, <code>square?</code>, <code>t</code>,
+<code>det</code>, <code>determinant</code>, <code>diagonal?</code>,
+<code>each</code>, <code>empty?</code>, <code>inspect</code>,
+<code>inv</code>, <code>inverse</code>, <code>lower_triangular?</code>,
+<code>rank</code>, <code>row</code>, <code>row_count</code>,
+<code>square?</code>, <code>symmetric?</code>, <code>t</code>,
 <code>to_a</code>, <code>to_matrix</code>, <code>trace</code>,
-<code>transpose</code>. (Some are significantly different
-operations.)</li>
+<code>transpose</code>, <code>upper_triangular?</code>.</li>
 <li><strong>Inherited name overlaps on Tensor (9):</strong>
 <code>==</code>, <code>collect</code>, <code>each_with_index</code>,
 <code>eql?</code>, <code>find_index</code>, <code>freeze</code>,
 <code>hash</code>, <code>map</code>, <code>to_s</code>.</li>
-<li><strong>Absent from Tensor (58):</strong> <code>**</code>,
+<li><strong>Absent from Tensor (54):</strong> <code>**</code>,
 <code>+@</code>, <code>adjoint</code>, <code>adjugate</code>,
 <code>antisymmetric?</code>, <code>cofactor</code>,
 <code>cofactor_expansion</code>, <code>collect!</code>,
 <code>column_size</code>, <code>column_vectors</code>,
 <code>combine</code>, <code>component</code>, <code>conj</code>,
 <code>conjugate</code>, <code>det_e</code>, <code>determinant_e</code>,
-<code>diagonal?</code>, <code>eigen</code>, <code>eigensystem</code>,
-<code>element</code>, <code>elements_to_f</code>,
-<code>elements_to_i</code>, <code>elements_to_r</code>,
-<code>entrywise_product</code>, <code>first_minor</code>,
-<code>hadamard_product</code>, <code>hermitian?</code>,
-<code>hstack</code>, <code>imag</code>, <code>imaginary</code>,
-<code>index</code>, <code>laplace_expansion</code>,
-<code>lower_triangular?</code>, <code>lup</code>,
+<code>eigen</code>, <code>eigensystem</code>, <code>element</code>,
+<code>elements_to_f</code>, <code>elements_to_i</code>,
+<code>elements_to_r</code>, <code>entrywise_product</code>,
+<code>first_minor</code>, <code>hadamard_product</code>,
+<code>hermitian?</code>, <code>hstack</code>, <code>imag</code>,
+<code>imaginary</code>, <code>index</code>,
+<code>laplace_expansion</code>, <code>lup</code>,
 <code>lup_decomposition</code>, <code>map!</code>, <code>minor</code>,
 <code>normal?</code>, <code>orthogonal?</code>,
 <code>permutation?</code>, <code>rank_e</code>, <code>real</code>,
 <code>real?</code>, <code>rect</code>, <code>rectangular</code>,
 <code>regular?</code>, <code>rotate_entries</code>, <code>round</code>,
 <code>row_size</code>, <code>row_vectors</code>, <code>singular?</code>,
-<code>skew_symmetric?</code>, <code>symmetric?</code>, <code>tr</code>,
-<code>unitary?</code>, <code>upper_triangular?</code>,
+<code>skew_symmetric?</code>, <code>tr</code>, <code>unitary?</code>,
 <code>vstack</code>, <code>zero?</code>.</li>
 <li><strong>Matrix class-owned singleton methods (16):</strong>
 <code>I</code>, <code>[]</code>, <code>build</code>,
@@ -579,20 +580,19 @@ instance names</h3>
 <code>size</code>, <code>to_a</code>, <code>to_matrix</code>,
 <code>to_s</code>, <code>zero?</code>.</p>
 <ul>
-<li><strong>Direct name overlaps on Tensor (16):</strong>
+<li><strong>Direct name overlaps on Tensor (17):</strong>
 <code>*</code>, <code>+</code>, <code>-</code>, <code>-@</code>,
 <code>/</code>, <code>[]</code>, <code>[]=</code>, <code>coerce</code>,
-<code>dot</code>, <code>each</code>, <code>inspect</code>,
-<code>norm</code>, <code>normalize</code>, <code>size</code>,
-<code>to_a</code>, <code>to_matrix</code>. (Overlaps are not
-exact-numeric parity.)</li>
+<code>cross</code>, <code>dot</code>, <code>each</code>,
+<code>inspect</code>, <code>norm</code>, <code>normalize</code>,
+<code>size</code>, <code>to_a</code>, <code>to_matrix</code>.</li>
 <li><strong>Inherited name overlaps on Tensor (7):</strong>
 <code>==</code>, <code>collect</code>, <code>eql?</code>,
 <code>freeze</code>, <code>hash</code>, <code>map</code>,
 <code>to_s</code>.</li>
-<li><strong>Absent from Tensor (21):</strong> <code>+@</code>,
+<li><strong>Absent from Tensor (20):</strong> <code>+@</code>,
 <code>angle_with</code>, <code>collect!</code>, <code>collect2</code>,
-<code>component</code>, <code>covector</code>, <code>cross</code>,
+<code>component</code>, <code>covector</code>,
 <code>cross_product</code>, <code>each2</code>, <code>element</code>,
 <code>elements_to_f</code>, <code>elements_to_i</code>,
 <code>elements_to_r</code>, <code>independent?</code>,
@@ -616,4 +616,25 @@ constructs an oriented matrix according to the stdlib contract; Tensor
 dispatch rather than elementwise broadcast.
 <code>Tensor::Vector = ::Vector</code> retains <strong>all</strong>
 original Vector behavior, independently of Tensor implementations.</p>
+<h2 id="selection-scans-and-linear-algebra-follow-up">Selection, scans,
+and linear algebra follow-up</h2>
+<ul>
+<li>Rank-one <code>[]</code> permits scalar (nil for a missing index),
+Range, and start/length. Tensor slices are writable copies, not Arrays.
+<code>at</code> and <code>fetch_values</code> are rank-one;
+<code>last</code> and <code>last(n)</code> use flat logical order,
+mirroring <code>first</code>. Numeric assignment remains strict, never
+grows storage, and rejects slice replacement. For <code>values_at</code>
+a rank-one Range selection is bounded as documented in the API.</li>
+<li><code>select_axis</code>, <code>gather</code>, <code>rotate</code>,
+<code>move_axis</code>, <code>swap_axes</code>, <code>cumsum</code>, and
+<code>cumprod</code> add explicit N-D behavior rather than overloading
+flat Array methods with unrelated shape conventions.</li>
+<li>New matrix predicates accept an absolute tolerance.
+<code>algebraic_rank</code> is a numerical estimate distinct from the
+Tensor dimension count; the actual standard Matrix still supplies exact
+arithmetic where applicable. Rank-one <code>cross</code> covers the
+common three-dimensional product, not every stdlib generalized
+cross-product form.</li>
+</ul>
 </main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

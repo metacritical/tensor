@@ -444,4 +444,15 @@ missing dtypes or compatible routines.</td>
 </table>
 <p>This is a starting curriculum, not a claim that all official NumPy or
 scikit-learn tutorials have been translated.</p>
+<h2 id="indexing-and-transform-follow-up">Indexing and transform
+follow-up</h2>
+<p>Single-axis <code>select_axis</code> (rank-reducing view),
+<code>gather</code> (same-rank copy), <code>move_axis</code> and
+<code>swap_axes</code> (views), and Ruby-direction <code>rotate</code>
+(copy) are now implemented. NumPy 2.5.1 was used to cross-check the
+equivalent operations on a seeded strided rank-four tensor. The <a
+href="tutorials.html#selection">selection</a> and <a
+href="tutorials.html#simulation">seeded simulation</a> chapters build on
+that vocabulary. Multi-axis advanced indexing, boolean masks and scatter
+remain open.</p>
 </main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

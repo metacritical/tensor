@@ -43,20 +43,26 @@ is_x86 = RbConfig::CONFIG['host_cpu'] =~ /x86|x64|i386/
 # Detect if we're using Apple's clang
 is_apple_clang = RbConfig::CONFIG['CC'] =~ /^clang/ && RUBY_PLATFORM =~ /darwin/
 
+blas_requested = enable_config('blas', true)
+openmp_requested = enable_config('openmp', true)
+native_requested = enable_config('native', false)
+
 # OpenMP support (optional)
 omp_include_dir = ENV['OMP_INCLUDE_DIR']
 omp_lib_dir     = ENV['OMP_LIB_DIR']
 
-if omp_include_dir && !omp_include_dir.empty?
+if openmp_requested && omp_include_dir && !omp_include_dir.empty?
   $INCFLAGS << " -I#{omp_include_dir}"
 end
-if omp_lib_dir && !omp_lib_dir.empty?
+if openmp_requested && omp_lib_dir && !omp_lib_dir.empty?
   $LDFLAGS << " -L#{omp_lib_dir}"
 end
 
 openmp_enabled = false
 
-if is_apple_clang
+if !openmp_requested
+  puts "OpenMP explicitly disabled."
+elsif is_apple_clang
   puts "Detected Apple's clang, trying LLVM OpenMP..."
   libomp_prefix = "/opt/homebrew/opt/libomp"
   if Dir.exist?(libomp_prefix)
@@ -89,7 +95,7 @@ else
 end
 
 # Accelerate is the CPU BLAS on macOS. Look for OpenBLAS elsewhere.
-unless on_macos
+if blas_requested && !on_macos
   dir_config('openblas', ENV['OPENBLAS_DIR'])
   pkg_config('openblas')
 end
@@ -100,9 +106,8 @@ have_library('m')
 # Check for SIMD headers based on architecture
 puts "Checking for SIMD headers..."
 if is_x86 && have_header('immintrin.h')
-  $CFLAGS << " -mavx2"
   $defs << "-DHAVE_IMMINTRIN_H"
-  puts "AVX2 support found! Enabling AVX2 optimizations."
+  puts "x86 SIMD headers found; CPU-specific instructions require --enable-native."
 elsif is_arm && have_header('arm_neon.h')
   if RbConfig::CONFIG['host_os'] =~ /darwin/
     $CFLAGS << " -DHAVE_ARM_NEON_H"
@@ -117,7 +122,8 @@ else
 end
 
 # Add optimization flags
-$CFLAGS << " -O3 -march=native"
+$CFLAGS << " -O3"
+$CFLAGS << " -march=native" if native_requested
 $CFLAGS << " -fno-common -pipe"
 $CFLAGS << " -D_XOPEN_SOURCE -D_DARWIN_C_SOURCE -D_DARWIN_UNLIMITED_SELECT -D_REENTRANT"
 
@@ -133,6 +139,31 @@ $LDFLAGS << " -L/usr/local/lib"
 $defs << "-DUSE_NEURAL_OPS"
 $defs << "-DUSE_PARALLEL_OPS"
 
+# Select available native libraries at build time; device presence is checked at runtime.
+$srcs = ['ruby_matrix.c']
+if on_macos
+  if blas_requested
+    $LDFLAGS << " -framework Accelerate"
+    $defs << "-DTENSOR_ACCELERATE"
+  end
+  if enable_config('metal', true)
+    $srcs << 'tensor_metal.m'
+    $LDFLAGS << " -framework Metal -framework MetalPerformanceShaders"
+    $defs << "-DTENSOR_METAL"
+  end
+  if is_arm && enable_config('ane', true)
+    $srcs << 'tensor_ane.m'
+    $LDFLAGS << " -framework IOSurface"
+    $defs << "-DTENSOR_ANE"
+  end
+  if $srcs.any? { |source| source.end_with?('.m') }
+    $CFLAGS << " -fobjc-arc"
+    $LDFLAGS << " -framework Foundation"
+  end
+elsif blas_requested && have_header('cblas.h') && have_library('openblas', 'cblas_sgemm')
+  $defs << "-DTENSOR_OPENBLAS"
+end
+
 # Print final configuration
 puts "\nFinal Configuration:"
 puts "Compiler: #{RbConfig::CONFIG['CC']}"
@@ -140,21 +171,6 @@ puts "CFLAGS: #{$CFLAGS}"
 puts "LDFLAGS: #{$LDFLAGS}"
 puts "INCFLAGS: #{$INCFLAGS}"
 puts "Definitions: #{$defs.join(' ')}"
-
-# Use the system CPU BLAS on macOS. Compile the optional ANE bridge only on arm64.
-$srcs = ['ruby_matrix.c']
-if on_macos
-  $LDFLAGS << " -framework Accelerate"
-  $defs << "-DTENSOR_ACCELERATE"
-  if is_arm && enable_config('ane', true)
-    $srcs << 'tensor_ane.m'
-    $CFLAGS << " -fobjc-arc"
-    $LDFLAGS << " -framework Foundation -framework IOSurface"
-    $defs << "-DTENSOR_ANE"
-  end
-elsif have_header('cblas.h') && have_library('openblas', 'cblas_sgemm')
-  $defs << "-DTENSOR_OPENBLAS"
-end
 
 # Create the makefile for the native extension (tensor_ext)
 create_makefile('tensor_ext')

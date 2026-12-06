@@ -1,0 +1,476 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NumPy API audit — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1
+id="tensorrb-numerical-api-audit-against-numpy-and-scikit-learn">TensorRB
+numerical API audit against NumPy and scikit-learn</h1>
+<p><strong>Scope:</strong> source-tree inventory, not a promise of NumPy
+compatibility or a tutorial port. Verified against
+<code>ruby_matrix.c</code>, <code>lib/tensor/*.rb</code>, and project
+documentation in this checkout. NumPy's <a
+href="https://numpy.org/doc/stable/reference/index.html">reference
+architecture</a> separates ndarray/scalars/dtypes, universal functions,
+topical routines, C API, Array API, threading, and security; its <a
+href="https://numpy.org/doc/stable/user/index.html">user guide</a>
+teaches creation, indexing, broadcasting, copies/views, dtype, I/O, and
+ufuncs. The <a
+href="https://numpy.org/doc/stable/user/quickstart.html">NumPy
+quickstart</a> frames axes, shapes, elementwise versus matrix
+multiplication, and reductions. The <a
+href="https://numpy.org/numpy-tutorials/">community tutorial index</a>
+is a separate teaching project, not an API specification. Scikit-learn's
+<a href="https://scikit-learn.org/stable/user_guide.html">user guide</a>
+groups supervised and unsupervised estimators, selection/evaluation,
+preprocessing, datasets, persistence, and interoperability; it is
+<strong>not</strong> a tensor API. These links are conceptual
+inventories, not sources of copied lessons.</p>
+<h2 id="current-contract-what-ruby-users-can-actually-do">Current
+contract: what Ruby users can actually do</h2>
+<p>The base <code>require "tensor"</code> loads native
+<code>Tensor</code> and <code>lib/tensor/api.rb</code>. Optional
+features require <code>tensor/random</code>, <code>tensor/npy</code>,
+<code>tensor/safetensors</code>, <code>tensor/matrix</code>,
+<code>tensor/grad</code>, and <code>tensor/matrix_acceleration</code>
+independently; do not claim they load by default. Native storage covers
+float32/float64 and int8/int16; arithmetic focuses on floats. Shape
+includes rank-zero scalar and empty axes. Constructors
+<code>Tensor[*elements]</code>, <code>.array</code>,
+<code>.scalar</code>, <code>.zeros</code>, <code>.full</code>,
+<code>.ones</code>, <code>.eye</code>, <code>.arange</code>, plus legacy
+<code>.new</code>, <code>.build</code>, <code>.from_arrays</code>,
+<code>.from_array</code>; metadata <code>.shape</code>,
+<code>.ndim</code>/<code>.rank</code>, <code>.size</code>,
+<code>.dtype</code>, <code>.strides</code>, <code>.contiguous?</code>,
+<code>.view?</code>; element access <code>[]</code>/<code>[]=</code>,
+<code>.item</code>, <code>.each</code>/Enumerable; <code>.reshape</code>
+and <code>.flatten</code> copy while <code>.permute</code> and
+<code>.slice</code> expose shared read-only views. Native
+<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code> broadcast
+float operands; <code>.sum</code>, <code>.mean</code>,
+<code>.min</code>, <code>.max</code> have axis/keepdims support;
+<code>.matmul</code> is rank-two; <code>.softmax</code>,
+<code>.cross_entropy</code>, and <code>.cross_entropy_loss</code> are
+narrower model-oriented operations. Native <code>solve</code>,
+<code>inverse</code>/<code>inv</code>,
+<code>determinant</code>/<code>det</code>, <code>cholesky</code>,
+<code>qr</code>, and <code>svd</code> exist but have shape/backend/dtype
+constraints; do not equate that inventory with NumPy's full
+<code>linalg</code> namespace. CPU default, explicit Metal MPS float32
+matmul and experimental ANE float32 path are backend choices,
+<strong>not</strong> general device-resident tensors. Standard Ruby
+<code>Matrix</code>/<code>Vector</code> classes are opt-in aliases via
+<code>tensor/matrix</code> and never monkeypatched.</p>
+<h2 id="numpy-topical-map">NumPy topical map</h2>
+<p>Status legend: <strong>implemented</strong> means a concrete checkout
+method; <strong>partial</strong> means a limited subset or different
+semantics; <strong>unsupported</strong> means no corresponding public
+Tensor API. Links identify official topic families, not a claim of
+behavioral equivalence.</p>
+<table>
+<thead>
+<tr>
+<th>NumPy family / user-guide need</th>
+<th>Tensor checkout / Ruby idiom</th>
+<th>Status and next action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.array-creation.html">Creation</a>:
+<code>array</code>, <code>zeros</code>, <code>ones</code>,
+<code>full</code>, <code>eye</code>, <code>arange</code>,
+<code>linspace</code></td>
+<td><code>Tensor.array([1,2], dtype: :float64)</code>,
+<code>Tensor[1,2]</code>, <code>.zeros([2,3])</code>,
+<code>.ones</code>, <code>.full</code>, <code>.eye</code>,
+<code>.arange</code>. Scalar uses <code>Tensor.scalar(7)</code>;
+<code>Tensor[[1,2]]</code> intentionally has shape
+<code>[1,2]</code>.</td>
+<td><strong>Partial.</strong> <code>linspace</code> and
+<code>generate</code> are under active integration; verify current
+checkout before using. No <code>empty</code> uninitialized allocation,
+<code>*_like</code>, meshgrid or automatic dtype inference. Prioritize
+documented <code>linspace</code> endpoint/count tests; avoid
+<code>empty</code> until uninitialized-memory semantics are
+intentionally designed.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/arrays.ndarray.html">ndarray
+and dtype</a>, <a
+href="https://numpy.org/doc/stable/reference/arrays.promotion.html">promotion</a></td>
+<td><code>.shape</code>, <code>.size</code>, <code>.ndim</code>,
+<code>.dtype</code> (string),
+<code>.astype</code>/<code>.to_dtype</code>, <code>.item</code>,
+<code>.to_a</code>, <code>Enumerable</code>. Float32+float64 tensor
+promotion; scalar-right operators preserve receiver dtype.</td>
+<td><strong>Partial.</strong> Four numeric dtypes only; no bool,
+complex, signed wider ints, object, structured dtype,
+<code>itemsize</code>, buffer protocol, or NumPy casting rule. Preserve
+explicit casts and document rounding/overflow; design bool/comparison
+dtype before adding comparisons.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/user/basics.indexing.html">Indexing</a>
+and <a
+href="https://numpy.org/doc/stable/user/basics.copies.html">copies/views</a></td>
+<td><code>tensor[i,j]</code>, <code>tensor[i,j]=x</code>,
+<code>.slice(axis:, start:, length:)</code>,
+<code>.permute(*axes)</code> read-only views; <code>.reshape</code>,
+<code>.flatten</code>, rank-two <code>.transpose</code> are copies.
+Negative integer indices accepted.</td>
+<td><strong>Partial.</strong> No full slice syntax, ellipsis,
+boolean/fancy indexing, strided/reverse slice, broadcasting assignments,
+writable views, or general gather/scatter. First add safe non-mutating
+multi-axis slicing (step semantics and empty bounds) with view lifetime
+tests.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.array-manipulation.html">Array
+manipulation</a></td>
+<td><code>.reshape</code>, <code>.flatten</code>, <code>.permute</code>,
+rank-two <code>.t</code>; explicit <code>Tensor.array(t.to_a)</code> can
+concatenate with Ruby arrays but boxes elements.</td>
+<td><strong>Partial.</strong> No <code>concatenate</code>,
+<code>stack</code>, <code>split</code>,
+<code>expand_dims</code>/<code>squeeze</code>, <code>repeat</code>,
+<code>tile</code>, or general <code>moveaxis</code>. Next implement
+shape-only expand/squeeze and checked
+<code>stack</code>/<code>concatenate</code> without Ruby
+<code>to_a</code> amplification.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/user/basics.broadcasting.html">Broadcasting</a>,
+<a href="https://numpy.org/doc/stable/reference/ufuncs.html">ufuncs</a>,
+<a
+href="https://numpy.org/doc/stable/reference/routines.math.html">math</a></td>
+<td>Native <code>+</code>, <code>-</code>, <code>*</code>,
+<code>/</code>, <code>.scale</code>,
+<code>.relu</code>/<code>.relu!</code>, <code>.relu_grad</code>; tensor
+broadcasting is trailing-axis aligned. <code>*</code> is elementwise;
+<code>.matmul</code> is matrix product.</td>
+<td><strong>Partial.</strong> No general ufunc engine, unary
+<code>sin</code>/<code>cos</code>/<code>exp</code>/<code>log</code>/<code>sqrt</code>,
+comparisons, powers, <code>where</code>, <code>out=</code>, in-place
+arithmetic or <code>numpy.seterr</code> equivalent. Prioritize a small
+native unary math family + explicit domain/NaN and dtype behavior; keep
+Ruby operators idiomatic instead of importing NumPy's entire ufunc
+object model.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.statistics.html">Statistics</a>,
+<a
+href="https://numpy.org/doc/stable/reference/routines.logic.html">logic</a></td>
+<td><code>.sum</code>, <code>.mean</code>, <code>.min</code>,
+<code>.max</code> with <code>axis:</code>, <code>keepdims:</code> and
+explicit <code>as: :tensor</code> where applicable; Ruby
+<code>Enumerable</code> covers boxed <code>.all?</code> /
+<code>.any?</code> over elements.</td>
+<td><strong>Partial.</strong> No variance/std, median/quantile,
+argmin/argmax, boolean tensor logic, cumulative sums, <code>nan*</code>
+reductions. Add variance/std (stable algorithm, empty/axis policy), then
+argmax with integer-index output design.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.linalg.html">Linear
+algebra</a></td>
+<td>Rank-two <code>.matmul</code>, <code>.solve</code>,
+<code>.inverse</code>, <code>.determinant</code>,
+<code>.cholesky</code>, <code>.qr</code>, <code>.svd</code>; optional
+standard <code>Matrix</code> supplies separate exact Ruby math after
+conversion.</td>
+<td><strong>Partial.</strong> No batched matmul, generalized
+<code>tensordot</code>/<code>einsum</code>, eigenvalues/eigenvectors,
+<code>lstsq</code>, matrix norm/condition, pseudoinverse. Define batched
+matmul and decomposition return/precision contracts separately; preserve
+CPU fallback and backend feature gates.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/random/index.html">Random</a></td>
+<td>Opt-in <code>require 'tensor/random'</code>;
+<code>.random(shape, rng:, seed:, dtype:, range:)</code> uniform;
+<code>.randn(shape, rng:, seed:, dtype:)</code> standard normal; local
+Ruby <code>Random</code> objects, seeded calls do not invoke
+<code>srand</code>.</td>
+<td><strong>Partial.</strong> Not NumPy's
+<code>Generator</code>/BitGenerator algorithms, distributions,
+reproducibility stream, or parallel stream promises. Define local
+reproducibility contract; future discrete/shuffle choices need bias
+tests and a separate RNG design.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.io.html">I/O</a>
+and security</td>
+<td>Opt-in <code>tensor/npy</code>
+<code>.load_npy</code>/<code>#save_npy</code> numeric subset;
+<code>tensor/safetensors</code>
+<code>.load_weights</code>/<code>.save_weights</code> typed named weight
+hash with bounded strict header and no pickle.</td>
+<td><strong>Partial.</strong> No <code>.npz</code>, CSV/text reader,
+memory-mapped files, object arrays/pickle, or executable model graph
+persistence. Safetensors is weight data, <strong>not</strong> ONNX or a
+model runtime. Add <code>.npz</code> only with archive limits and parser
+audit; do not load pickle as a convenience fallback.</td>
+</tr>
+<tr>
+<td><a
+href="https://numpy.org/doc/stable/reference/routines.fft.html">FFT</a>,
+<a
+href="https://numpy.org/doc/stable/reference/routines.sort.html">sorting/searching</a>,
+<a
+href="https://numpy.org/doc/stable/reference/routines.set.html">sets</a>,
+<a
+href="https://numpy.org/doc/stable/reference/routines.polynomials.html">polynomials</a>,
+strings/datetime/masked arrays</td>
+<td>Ruby <code>Array</code>/Enumerable can express small boxed workflows
+after <code>.to_a</code>; no native equivalents.</td>
+<td><strong>Unsupported</strong> as Tensor operations. FFT requires
+complex dtype and transform conventions; sorting/gather need
+indexing/index dtype; strings/datetimes/masked arrays are outside
+current homogeneous numeric core. Keep scope explicit rather than
+promising NumPy completeness.</td>
+</tr>
+<tr>
+<td><a href="https://numpy.org/doc/stable/reference/c-api/index.html">C
+API</a>, <a
+href="https://numpy.org/doc/stable/reference/array_api.html">Array API
+standard</a>, <a
+href="https://numpy.org/doc/stable/reference/thread_safety.html">thread
+safety</a></td>
+<td>Tensor has its own CRuby TypedData C extension and backend rules; no
+NumPy C ABI or array protocol.</td>
+<td><strong>Unsupported</strong> as interoperability contracts. Do not
+advertise ndarray ABI/Array API compliance. If external interop becomes
+necessary, design versioned buffer ownership/dtype/stride APIs; native
+parallelism and Ruby GVL are separate concerns.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="two-ruby-specific-semantic-boundaries">Two Ruby-specific
+semantic boundaries</h3>
+<ul>
+<li>NumPy's <code>np.array([1, 2])</code> maps to
+<code>Tensor.array([1, 2])</code>, while <code>Tensor[[1, 2]]</code>
+maps to an <strong>outer array containing one row</strong> (shape
+<code>[1, 2]</code>), deliberately mirroring Ruby <code>Array[]</code>
+argument semantics. <code>Tensor[7]</code> is a length-one vector;
+<code>Tensor.scalar(7)</code> is rank zero.</li>
+<li><code>require 'tensor/matrix'</code> exposes actual standard Ruby
+<code>Tensor::Matrix</code> and <code>Tensor::Vector</code>, not aliases
+of the native Tensor object. <code>Matrix#rank</code> is mathematical
+rank, Tensor <code>#rank</code> is dimension count;
+<code>Matrix#*</code> is matrix product, Tensor <code>#*</code> is
+elementwise. Rational exactness stays in Matrix; explicit dtype
+conversion may round and Complex conversion is rejected.</li>
+</ul>
+<h2 id="scikit-learn-guide-architecture-a-separate-layer">scikit-learn
+guide architecture: a separate layer</h2>
+<p>The stable <a
+href="https://scikit-learn.org/stable/user_guide.html">scikit-learn user
+guide</a> is organized around complete estimator workflows, not ndarray
+method names. TensorRB presently supplies some
+<strong>primitives</strong> for experiments, but no scikit-learn
+estimator API:</p>
+<table>
+<thead>
+<tr>
+<th>Guide family</th>
+<th>What Tensor can represent now</th>
+<th>Explicit unsupported boundary / priority</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a
+href="https://scikit-learn.org/stable/supervised_learning.html">Supervised</a>:
+linear models, SVM, trees, ensembles, neighbors, neural nets</td>
+<td>Dense float features/targets, matrix products/solve, simple
+<code>cross_entropy</code>, and opt-in <code>tensor/grad</code> for a
+small reverse-mode subset.</td>
+<td>No <code>fit</code>/<code>predict</code>, loss
+families/regularizers/optimizers, SVM, tree, ensemble, KNN, or general
+MLP estimator. If an estimator is wanted, start with a
+<strong>separate</strong> minimal Ruby linear-regression object plus
+known test data; do not make tensor methods masquerade as sklearn
+estimators.</td>
+</tr>
+<tr>
+<td><a
+href="https://scikit-learn.org/stable/unsupervised_learning.html">Unsupervised</a>:
+PCA, clustering, mixtures, manifold learning</td>
+<td>Rank-two SVD and standard numerical building blocks on a supported
+backend.</td>
+<td>No PCA estimator, k-means, clustering scores, mixture models,
+dimensionality reduction pipeline. A small PCA fit/transform layer could
+follow validated SVD and centering, but is not in core Tensor.</td>
+</tr>
+<tr>
+<td><a href="https://scikit-learn.org/stable/model_selection.html">Model
+selection/evaluation</a>: splits, CV, grid search, metrics</td>
+<td>Seeded sampling in opt-in <code>tensor/random</code>; Ruby can
+organize experiments manually.</td>
+<td>No <code>train_test_split</code>, cross-validation, scorers,
+metrics, pipeline, or data leakage safeguards. Prioritize repeatable
+splitting/metrics only <strong>after</strong> estimator boundary is
+defined; seed and train-only preprocessing should be first-class.</td>
+</tr>
+<tr>
+<td><a
+href="https://scikit-learn.org/stable/data_transforms.html">Preprocessing
+and transformations</a>: standardization, encoding, imputation, feature
+selection</td>
+<td>Some scalar/axis reductions and broadcast arithmetic support
+manually expressed centering/scaling.</td>
+<td>No standard scaler object with <code>fit</code> then
+<code>transform</code>, categorical/string features, sparse matrices,
+imputation, feature pipelines. Build a separate transformer layer with
+fit-time state and leakage tests; do not put categoricals into float
+native storage implicitly.</td>
+</tr>
+<tr>
+<td><a href="https://scikit-learn.org/stable/user_guide.html">Datasets,
+persistence, interop</a>: datasets, model persistence, input
+contracts</td>
+<td>Numeric <code>.npy</code> and named safetensors weights via explicit
+opt-in modules; standard Matrix copying.</td>
+<td>No sklearn dataset loaders, ONNX export, <code>.pkl</code>/joblib
+loading, graph serialization, or Python object interoperability.
+Safetensors saves numeric weights only. Maintain strict format limits
+and provenance/version metadata at any future model-package layer.</td>
+</tr>
+</tbody>
+</table>
+<h2
+id="concrete-next-steps-ordered-by-dependency-and-user-value">Concrete
+next steps, ordered by dependency and user value</h2>
+<ol type="1">
+<li><strong>Document and test current semantics before
+expansion:</strong> scalar/empty axes, views versus copies, explicit
+dtype conversion, float promotion, reduction result form, backend
+availability, opt-in modules. Cross-check API docs and add small
+boundary examples; keep CPU parity tests for native changes.</li>
+<li><strong>Add foundational unary math and comparison/boolean
+design:</strong> choose floating-domain/nonfinite rules and either a
+bool dtype or clearly named predicates before
+<code>where</code>/masking. Cover strided views and empty tensors in
+each kernel.</li>
+<li><strong>Fill high-value array manipulation and statistics:</strong>
+<code>linspace</code>, <code>expand_dims</code>/<code>squeeze</code>,
+<code>concatenate</code>/<code>stack</code>, numerically stable
+variance/std and index-returning extrema with explicit dtype design;
+avoid <code>.to_a</code> copies in large native paths.</li>
+<li><strong>Only then add advanced indexing/batched linear
+algebra:</strong> bounds/stride overflow, aliasing, dtype promotion, and
+device materialization contracts precede fancy indexing or batched
+matmul. Keep Metal/ANE explicit specialized paths and CPU reference
+semantics.</li>
+<li><strong>Keep sklearn-like architecture optional and
+separate:</strong> begin with a tiny estimator/transformer protocol
+(<code>fit</code>, <code>predict</code>/<code>transform</code>) and
+reproducible evaluation, not an unbounded promise to duplicate sklearn's
+model catalog; safetensors remains weight-only.</li>
+</ol>
+<p>This audit does <strong>not</strong> propose importing NumPy tutorial
+text, adopting Python API spelling wholesale, silently changing Ruby
+<code>Matrix</code>, claiming NumPy protocol compatibility, or treating
+a checkpoint as executable model export.</p>
+<h2 id="first-implementation-pass">First implementation pass</h2>
+<p>This checkout now supports integer shape shorthand,
+<code>generate</code>, <code>linspace</code>, like factories,
+expand/squeeze and stack/concatenate; native unary floating math and
+<code>variance</code>/<code>stddev</code>; CPU broadcast batch matmul
+for rank two and above; matrix diagonals and vector dot/norm. It also
+has a documented MRI-only function table (not NumPy's C API). See <a
+href="numpy.html">NumPy migration</a>, <a href="tutorials.html">original
+tutorials</a>, and <a href="c-api.html">C API</a>. Earlier rows identify
+the initial baseline and remaining gaps; their unsupported lists predate
+these additions.</p>
+<h2 id="learning-coverage-ledger">Learning coverage ledger</h2>
+<table>
+<thead>
+<tr>
+<th>Upstream learning topic</th>
+<th>TensorRB tutorial or follow-up</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NumPy beginner guide, dimensions, shape, creation and first
+numerical work</td>
+<td><a href="tutorials.html#shapes">Shapes</a>, <a
+href="tutorials.html#coordinates">coordinates</a>, <a
+href="tutorials.html#collections">Ruby collection boundary</a>.</td>
+</tr>
+<tr>
+<td>Indexing, slicing, copies/views, and broadcasting</td>
+<td><a href="tutorials.html#views">Views</a>, <a
+href="tutorials.html#broadcast">broadcasting</a>. Fancy indexing and
+mutable view tutorials await designed APIs.</td>
+</tr>
+<tr>
+<td>Matrix operations and solving, including stacks of matrices</td>
+<td><a href="tutorials.html#least-squares">Least squares</a>, <a
+href="tutorials.html#batches">batch transforms</a>. QR-based least
+squares on supported LAPACK builds is a useful follow-up; the current
+tutorial uses a well-conditioned demonstration only.</td>
+</tr>
+<tr>
+<td>Loading, saving, and bridging other environments</td>
+<td><a href="tutorials.html#persistence">Numeric NPY files</a>, <a
+href="c-api.html">MRI extension interoperability</a>. CSV, NPZ and
+memory mapping are separate future topics.</td>
+</tr>
+<tr>
+<td>scikit-learn-style supervised workflow and transformation</td>
+<td><a href="tutorials.html#classifier">Held-out evaluation</a>, <a
+href="tutorials.html#standardization">train-only standardization</a>.
+Estimator pipelines, validation splits, cross-validation and selection
+remain separate future material.</td>
+</tr>
+<tr>
+<td>NumPy community project and specialized guides</td>
+<td>Prioritize original lessons with no new dependency: simulated
+sampling with Ruby <code>Random</code>, visualization through exported
+NPY, and performance comparison using existing benchmark. Defer
+FFT/spectral, masked data, datetime and image workflows that need
+missing dtypes or compatible routines.</td>
+</tr>
+</tbody>
+</table>
+<p>This is a starting curriculum, not a claim that all official NumPy or
+scikit-learn tutorials have been translated.</p>
+<h2 id="indexing-and-transform-follow-up">Indexing and transform
+follow-up</h2>
+<p>Single-axis <code>select_axis</code> (rank-reducing view),
+<code>gather</code> (same-rank copy), <code>move_axis</code> and
+<code>swap_axes</code> (views), and Ruby-direction <code>rotate</code>
+(copy) are now implemented. NumPy 2.5.1 was used to cross-check the
+equivalent operations on a seeded strided rank-four tensor. The <a
+href="tutorials.html#selection">selection</a> and <a
+href="tutorials.html#simulation">seeded simulation</a> chapters build on
+that vocabulary. Multi-axis advanced indexing, boolean masks and scatter
+remain open.</p>
+<h2
+id="comparisons-selection-and-index-reductions-follow-up">Comparisons,
+selection, and index reductions follow-up</h2>
+<p>Named <code>eq</code>, <code>ne</code>, <code>lt</code>,
+<code>le</code>, <code>gt</code>, and <code>ge</code> now broadcast
+numeric inputs into an immutable, separate <code>Tensor::Mask</code>.
+<code>Tensor.where</code> broadcasts that mask and two numeric branches.
+This does not add a numeric <code>bool</code> dtype, implicit Ruby truth
+conversion, or boolean/fancy <code>[]</code> indexing.
+<code>argmin</code> and <code>argmax</code> return Ruby integers or
+bounded nested Array indices (not an int64 Tensor); first ties and first
+NaN agree with NumPy. Seeded strided mixed-dtype cases were checked
+against NumPy 2.5.1. <a href="tutorials.html#masks">Mask selection</a>
+and <a href="tutorials.html#split">reproducible train/test splits</a>
+teach these contracts with real output. Remaining gaps include masked
+assignment, combined advanced indexing, a portable wide-integer dtype,
+generalized dtype promotion and multivariate model-selection
+workflows.</p>
+</main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

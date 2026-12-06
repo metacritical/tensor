@@ -123,10 +123,10 @@ def test_rectangular_cpu_matmul
   end
 end
 
-def test_matmul_rejects_non_matrix_operands
-  left = Tensor.zeros(shape: [2, 2, 2], dtype: "float32")
-  assert_raises(ArgumentError) { left.matmul(left) }
-  assert_raises(TypeError) { left.matmul([]) }
+def test_matmul_rejects_rank_below_two_or_nontensor
+  vector = Tensor.zeros(shape: [2], dtype: "float32")
+  assert_raises(ArgumentError) { vector.matmul(vector) }
+  assert_raises(TypeError) { vector.matmul([]) }
 end
 
 def test_native_ane_matmul

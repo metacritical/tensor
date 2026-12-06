@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1518">
+  <meta name="description" content="TensorRB is a Ruby-first native tensor library for expressive arrays, broadcasting, and CPU linear algebra. Explore the tutorials and API reference.">
+  <title>TensorRB — Native tensors for Ruby</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap nav"><a class="brand" href="index.html" aria-label="TensorRB home"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html" aria-current="page">Overview</a><a href="api.html">API reference</a><a href="#install">Get started</a><a href="tutorials.html">Learn</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a><a class="nav-github" href="https://github.com/metacritical/tensor">GitHub ↗</a></nav></header>
+<main id="main">
+<section class="wrap hero"><div class="hero-copy"><span class="eyebrow">Tensors, with a Ruby accent</span><h1>Native tensors.<br> <span>Ruby syntax.</span></h1><p class="lead">Build tensors of any supported rank with Ruby literals or shape-based constructors, broadcast across axes, and get a Ruby number from <code>mean</code>. The standard <code>Matrix</code> class stays untouched.</p><div class="actions"><a class="button primary" href="api.html">Explore the API <span aria-hidden="true">&nbsp;↗</span></a><a class="button" href="#install">Install the gem</a></div><p class="note">TensorRB 0.3.0 · Ruby-first tensors, from scalars to N-dimensional batches.</p></div><div class="window" aria-label="Ruby code example"><div class="window-top"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="file">hello_tensor.rb</span></div><pre><code class="language-ruby"><span class="kw">require</span> <span class="str">"tensor"</span>
+
+scores = <span class="call">Tensor</span>[[<span class="num">1</span>, <span class="num">2</span>], [<span class="num">3</span>, <span class="num">4</span>]]
+bias   = <span class="call">Tensor</span>[<span class="num">10</span>, <span class="num">20</span>]
+
+(scores + bias).to_a
+<span class="comment"># =&gt; [[11.0, 22.0], [13.0, 24.0]]</span>
+
+scores.sum(axis: <span class="num">1</span>).to_a
+<span class="comment"># =&gt; [3.0, 7.0]</span>
+
+scores.mean
+<span class="comment"># =&gt; 2.5</span></code></pre></div></section>
+<section class="section"><div class="wrap"><div class="section-head"><span class="eyebrow">Built for thought</span><h2>Shape the data.<br>Keep the intent.</h2><p>From small numerical experiments to teaching the shape of an algorithm, TensorRB keeps the everyday moves readable.</p></div><div class="grid"><article class="card"><div class="card-icon" aria-hidden="true">[ ]</div><h3>Array-first expression</h3><p>Start with Ruby literals, inspect nested values with <code>to_a</code>, and traverse in logical C order with <code>each</code>.</p></article><article class="card"><div class="card-icon" aria-hidden="true">+</div><h3>Broadcast with purpose</h3><p>Combine trailing dimensions without hand-written loops. Slice or permute read-only views when you need another perspective.</p></article><article class="card"><div class="card-icon" aria-hidden="true">∑</div><h3>Native where it counts</h3><p>Native CPU kernels handle arithmetic and reductions. Use <code>device: :metal</code> for float32 matrix products on a supported Mac.</p></article></div></div></section>
+<section class="section"><div class="wrap split"><div><span class="eyebrow">One language, two tools</span><h2>Exact Ruby math or native floating point.</h2><p class="muted">The standard <code>matrix</code> gem stays untouched. Opt in to <code>tensor/matrix</code> to use real Ruby <code>Matrix</code> and <code>Vector</code> classes alongside Tensor. Cross the boundary with an explicit dtype, never by accident.</p><a class="button" href="api.html#interoperability">Read about conversions ↗</a></div><div class="snippet"><pre><code class="language-ruby"><span class="kw">require</span> <span class="str">"tensor/matrix"</span>
+
+exact = Tensor::Matrix[[Rational(<span class="num">1</span>, <span class="num">3</span>), <span class="num">2</span>]]
+<span class="comment"># Standard Ruby Matrix: exact Rational arithmetic</span>
+
+native = Tensor.from_matrix(exact, dtype: <span class="str">:float64</span>)
+<span class="comment"># Explicit conversion: floating-point may round</span>
+
+native.to_matrix
+<span class="comment"># Independent standard Ruby Matrix</span></code></pre></div></div></section>
+<section class="section"><div class="wrap split"><div><span class="eyebrow">A few good primitives</span><h2>Learn the shape of things.</h2><p class="muted">Use an explicit scalar, a vector, or a matrix. Reshape and flatten make independent copies. Views share storage but refuse writes, so you can inspect another layout without quietly changing it.</p><div class="callout"><strong>Ruby-first, not NumPy in disguise.</strong> Tensor <code>*</code> is broadcast elementwise multiplication; <code>matmul</code> is matrix multiplication. Tensor <code>rank</code> means dimension count; standard Matrix <code>rank</code> has its mathematical meaning.</div></div><div class="snippet"><pre><code>point  = Tensor.scalar(<span class="num">7</span>)
+vector = Tensor[<span class="num">7</span>]
+row    = Tensor[[<span class="num">7</span>]]
+
+point.shape   <span class="comment"># =&gt; []</span>
+vector.shape  <span class="comment"># =&gt; [1]</span>
+row.shape     <span class="comment"># =&gt; [1, 1]</span>
+
+matrix = Tensor[[<span class="num">1</span>, <span class="num">2</span>], [<span class="num">3</span>, <span class="num">4</span>]]
+view   = matrix.permute(<span class="num">1</span>, <span class="num">0</span>)
+view.to_a     <span class="comment"># =&gt; [[1.0, 3.0], [2.0, 4.0]]</span>
+view.view?    <span class="comment"># =&gt; true</span></code></pre></div></div></section>
+<section class="section"><div class="wrap"><div class="section-head"><span class="eyebrow">What to build</span><h2>Start with a real calculation.</h2></div><div class="grid"><article class="card"><h3>Measure a dataset</h3><p>Reduce a table along rows or columns, add per-column offsets, and convert results to Ruby arrays for a report.</p><a href="api.html#reductions">Read about reductions →</a></article><article class="card"><h3>Apply a 2D transform</h3><p>Represent points and a transform as matrices, then multiply on the CPU without writing a nested Ruby loop.</p><a href="api.html#linear-algebra">Read about matrix products →</a></article><article class="card"><h3>Prototype an ML operation</h3><p>Try a linear classifier with the small opt-in training layer, or use ReLU and softmax directly.</p><a href="api.html#training">Read about training →</a></article></div></div></section>
+<section class="section" id="learn"><div class="wrap"><div class="section-head"><span class="eyebrow">Documentation</span><h2>Learn by doing.</h2><p>Start with shapes and axes, look up a Ruby method, or build a native extension that exchanges tensors with Ruby.</p></div><div class="grid"><article class="card"><h3><a href="tutorials.html">Tutorials</a></h3><p>Start with tensor ranks and views. Work up to regression and a held-out classifier example.</p></article><article class="card"><h3><a href="numpy.html">NumPy migration</a></h3><p>Translate common array routines to Ruby and see where Tensor intentionally behaves differently.</p></article><article class="card"><h3><a href="c-api.html">MRI C API</a></h3><p>Use a versioned native interface to construct tensors and exchange buffers from another Ruby extension.</p></article></div></div></section>
+<section class="section" id="install"><div class="wrap split"><div><span class="eyebrow">Start here</span><h2>Install from RubyGems.</h2><p class="muted">No repository clone needed. RubyGems runs <code>extconf.rb</code> and compiles the native extension during installation. Have a C compiler and Ruby development headers available. In a Bundler project, add <code>gem "tensor"</code> and run <code>bundle install</code>.</p><a class="button primary" href="https://rubygems.org/gems/tensor">View on RubyGems ↗</a></div><div><ol class="install-steps"><li><strong>Install the gem</strong><pre><code class="language-shell">gem install tensor</code></pre></li><li><strong>Try the published gem</strong><pre><code class="language-shell">ruby -rtensor -e 'x = Tensor[[1, 2], [3, 4]]; p x.matmul(x).to_a'</code></pre></li></ol><p class="note">These docs are for <a href="https://rubygems.org/gems/tensor/versions/0.3.0">TensorRB 0.3.0</a>. Upgrading? Read the <a href="https://github.com/metacritical/tensor/blob/v0.3.0/CHANGELOG.md">changelog</a>.</p></div></div><div class="wrap"><h3>Build from source (optional)</h3><p class="muted">For contributing or testing an unreleased API, build the checkout that contains it:</p><pre><code class="language-shell">git clone https://github.com/metacritical/tensor.git
+cd tensor
+ruby extconf.rb
+make</code></pre><p class="note">To run a script against that checkout rather than the installed gem: <code>ruby -I. -Ilib your_script.rb</code>.</p></div></section>
+<section class="section"><div class="wrap"><div class="section-head"><span class="eyebrow">Honest boundaries</span><h2>Know what’s native.<br>Know what isn’t.</h2></div><div class="grid"><article class="card"><h3>Floating-point kernels</h3><p>Float32 and float64 support arithmetic and matmul. Int8 and int16 are storage/conversion types, not a promise of integer arithmetic kernels.</p></article><article class="card"><h3>Copies and views differ</h3><p><code>reshape</code>, <code>flatten</code>, and <code>transpose</code> copy. <code>permute</code> and <code>slice</code> share a read-only view; compute may materialize it.</p></article><article class="card"><h3>Choose a device per call</h3><p>Metal runs float32 matmul on the GPU. ANE is a separate experimental path. Tensor storage remains on the CPU. <a href="api.html#device-selection">Device selection →</a></p></article></div></div></section>
+</main><footer class="wrap footer"><div>TensorRB · Ruby-first tensors, built in the open.<br>Documentation for TensorRB 0.3.0.</div><div class="footer-links"><a href="api.html">API reference</a><a href="https://github.com/metacritical/tensor">Source ↗</a><a href="https://github.com/metacritical/tensor/issues">Issues ↗</a></div></footer>
+</body></html>

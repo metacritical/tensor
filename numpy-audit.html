@@ -455,4 +455,22 @@ href="tutorials.html#selection">selection</a> and <a
 href="tutorials.html#simulation">seeded simulation</a> chapters build on
 that vocabulary. Multi-axis advanced indexing, boolean masks and scatter
 remain open.</p>
+<h2
+id="comparisons-selection-and-index-reductions-follow-up">Comparisons,
+selection, and index reductions follow-up</h2>
+<p>Named <code>eq</code>, <code>ne</code>, <code>lt</code>,
+<code>le</code>, <code>gt</code>, and <code>ge</code> now broadcast
+numeric inputs into an immutable, separate <code>Tensor::Mask</code>.
+<code>Tensor.where</code> broadcasts that mask and two numeric branches.
+This does not add a numeric <code>bool</code> dtype, implicit Ruby truth
+conversion, or boolean/fancy <code>[]</code> indexing.
+<code>argmin</code> and <code>argmax</code> return Ruby integers or
+bounded nested Array indices (not an int64 Tensor); first ties and first
+NaN agree with NumPy. Seeded strided mixed-dtype cases were checked
+against NumPy 2.5.1. <a href="tutorials.html#masks">Mask selection</a>
+and <a href="tutorials.html#split">reproducible train/test splits</a>
+teach these contracts with real output. Remaining gaps include masked
+assignment, combined advanced indexing, a portable wide-integer dtype,
+generalized dtype promotion and multivariate model-selection
+workflows.</p>
 </main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

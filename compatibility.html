@@ -637,4 +637,18 @@ arithmetic where applicable. Rank-one <code>cross</code> covers the
 common three-dimensional product, not every stdlib generalized
 cross-product form.</li>
 </ul>
+<h2 id="comparison-and-extrema-follow-up">Comparison and extrema
+follow-up</h2>
+<p><code>eq</code>, <code>ne</code>, <code>lt</code>, <code>le</code>,
+<code>gt</code>, and <code>ge</code> return a separate immutable
+<code>Tensor::Mask</code>; they do not change Ruby <code>==</code>,
+<code>eql?</code>, or <code>hash</code>. A mask provides
+<code>each</code>, <code>all?</code>, <code>any?</code> and explicit
+boolean logic, not implicit Ruby truth conversion.
+<code>Tensor.where</code> chooses between numeric branches without
+changing tensor rank arbitrarily. <code>argmin</code> and
+<code>argmax</code> return Ruby indices, whereas the original
+<code>min</code> and <code>max</code> return numeric values. These
+additions do not change the inventories of overlapping Array, Matrix, or
+Vector method names.</p>
 </main><footer class="wrap footer"><span>TensorRB · Developer notes</span><div class="footer-links"><a href="numpy.html">NumPy migration</a><a href="api.html">Ruby API</a></div></footer></body></html>

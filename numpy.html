@@ -26,6 +26,10 @@ x.mean(as: :tensor)                 # Rank-zero Tensor
 a = Tensor[[1, 2], [3, 4]]
 a * a                              # Elementwise
 a.matmul(a)                        # Matrix product</code></pre><p>CPU matmul broadcasts batch axes before the last two axes, so <code>[batch, m, k]</code> multiplied by <code>[k, n]</code> gives <code>[batch, m, n]</code>. Rank-one inputs are not implicitly promoted; use <code>dot</code> for vectors. Metal and ANE remain rank-two only. There is no ufunc registry or general dtype promotion.</p></article>
+<article class="api-item"><h3>Comparisons and selections</h3><pre><code>x = Tensor[-1, 0, 2]
+mask = x.gt(0)                 # np.greater(x, 0); not Ruby's &gt; or ==
+Tensor.where(mask, x, 0)       # np.where(mask, x, 0)
+x.argmax                      # Ruby Integer 2</code></pre><p>Use explicit named comparisons; a Mask works with <code>where</code> but isn't a numeric dtype or a general fancy-index object. Axis-based argmin/argmax return ordinary nested Ruby index arrays.</p></article>
 <article class="api-item"><h3>Random, linear algebra, and disk formats</h3><pre><code>require "tensor/random"
 Tensor.randn([3, 2], seed: 42)
 a.solve(Tensor[1, 2])

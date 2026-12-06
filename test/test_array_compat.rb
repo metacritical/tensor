@@ -200,6 +200,101 @@ module TensorArrayCompatTests
                  "rank-zero map_values returns scalar Tensor"
   end
 
+  def test_map_values_bang_preserves_shape_storage_and_alias_visibility
+    ["float64", "float32", "int16", "int8"].each do |dtype|
+      tensor = Tensor.array([[1, 2], [3, 4]], dtype: dtype)
+      view = tensor.permute(1, 0)
+      assert_equal tensor, tensor.map_values! { |value| value + 1 },
+                   "#{dtype} map_values! returns same receiver"
+      assert_equal [2, 2], tensor.shape, "#{dtype} map_values! shape unchanged"
+      assert_equal dtype, tensor.dtype, "#{dtype} map_values! dtype unchanged"
+      assert_equal [[2, 3], [4, 5]], tensor.to_a, "#{dtype} map_values! mapped values"
+      assert_equal [[2, 4], [3, 5]], view.to_a,
+                   "#{dtype} existing shared view observes in-place commit"
+      assert_equal true, view.view?, "#{dtype} existing view stays a view"
+      assert_equal false, tensor.view?, "#{dtype} original remains owned"
+    end
+    vector = Tensor.from_array([1, 2, 3], "float64")
+    enumerator = vector.map_values!
+    assert_equal Enumerator, enumerator.class, "map_values! no block returns Enumerator"
+    assert_equal 3, enumerator.size, "map_values! Enumerator has size"
+    assert_equal [1.0, 2.0, 3.0], vector.to_a, "Enumerator creation is lazy"
+    assert_equal vector, enumerator.each { |value| value * 3 },
+                 "map_values! Enumerator executes and returns receiver"
+    assert_equal [3.0, 6.0, 9.0], vector.to_a, "map_values! Enumerator applies map"
+    assert_equal false, vector.respond_to?(:map!), "Tensor does not alias Array#map!"
+    scalar = Tensor.scalar(4, dtype: "int16")
+    assert_equal scalar, scalar.map_values! { |value| value + 2 }, "scalar map_values! receiver"
+    assert_equal 6, scalar.item, "scalar map_values! value"
+    empty = Tensor.zeros(shape: [2, 0], dtype: "int8")
+    invoked = false
+    assert_equal empty, empty.map_values! { invoked = true; 9 }, "empty map_values! receiver"
+    assert_equal false, invoked, "empty map_values! does not invoke block"
+    assert_equal [[], []], empty.to_a, "empty map_values! shape remains intact"
+  end
+
+  def test_map_values_bang_rejects_mutation_before_yield_and_commits_atomically
+    frozen = Tensor.array([1, 2], dtype: "int8").freeze
+    yielded = false
+    assert_raises(FrozenError, "frozen Tensor rejected before yielding") do
+      frozen.map_values! { yielded = true; 3 }
+    end
+    assert_equal false, yielded, "frozen guard precedes block"
+    base = Tensor.array([[1, 2], [3, 4]], dtype: "int8")
+    readonly = base.permute(1, 0)
+    yielded = false
+    assert_raises(FrozenError, "view rejected before yielding") do
+      readonly.map_values! { yielded = true; 3 }
+    end
+    assert_equal false, yielded, "view guard precedes block"
+    assert_equal [[1, 2], [3, 4]], base.to_a, "view rejection does not alter base"
+
+    tensor = Tensor.array([1, 2, 3], dtype: "int8")
+    observed = tensor.slice(axis: 0, start: 0, length: 3)
+    assert_raises(RangeError, "integer overflow validates before any commit") do
+      tensor.map_values! { |value| value == 3 ? 128 : value + 1 }
+    end
+    assert_equal [1, 2, 3], tensor.to_a, "invalid numeric value leaves receiver unchanged"
+    assert_equal [1, 2, 3], observed.to_a, "invalid numeric value leaves shared view unchanged"
+    assert_raises(TypeError, "non-numeric result validates before any commit") do
+      tensor.map_values! { |value| value == 3 ? :bad : value + 1 }
+    end
+    assert_equal [1, 2, 3], tensor.to_a, "invalid result does not partially write"
+    assert_raises(ArgumentError, "block exception leaves original intact") do
+      tensor.map_values! { |value| raise ArgumentError, "stop" if value == 3; value + 1 }
+    end
+    assert_equal [1, 2, 3], tensor.to_a, "block failure does not partially write"
+    tensor.map_values! { |value| value + Rational(1, 2) }
+    assert_equal [1, 2, 3], tensor.to_a, "integer dtype applies native cast rules"
+    floating = Tensor.from_array([1.0, 2.0], "float32")
+    floating.map_values! { |value| value / 2 }
+    assert_equal [0.5, 1.0], floating.to_a, "float dtype preserves float assignment"
+  end
+
+  def test_map_values_bang_range_origin_and_revalidation_after_callbacks
+    range_tensor = Tensor[0..6]
+    assert_equal [0.0, 2.0, 4.0, 6.0], range_tensor.step(2).to_a,
+                 "range-based step exists before mutation"
+    assert_equal range_tensor, range_tensor.map_values! { |value| value + 1 },
+                 "range-derived receiver updated"
+    assert_raises(ArgumentError, "range origin invalidated after successful mutation") do
+      range_tensor.step(2)
+    end
+    derived = Tensor[0..3, dtype: :int8]
+    assert_raises(RangeError, "invalid mapping retains range origin") do
+      derived.map_values! { |value| value == 3 ? 500 : value }
+    end
+    assert_equal [0, 2], derived.step(2).to_a,
+                 "failed map retains original Range-based step behavior"
+    mutable = Tensor.from_array([1.0, 2.0], "float64")
+    assert_raises(FrozenError, "freeze during mapping rechecked before commit") do
+      mutable.map_values! { |value| mutable.freeze if value == 2; value + 1 }
+    end
+    assert_equal [1.0, 2.0], mutable.to_a, "late freeze prevents commit"
+    assert_equal [0.0, 1.0, 2.0, 3.0], derived.to_a,
+                 "other untouched Range Tensor retains values"
+  end
+
   def test_reverse_outer_axis_reverse_each_flat_and_dig
     tensor = Tensor.array([[[1, 2], [3, 4]], [[5, 6], [7, 8]]])
     reversed = tensor.reverse

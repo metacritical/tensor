@@ -10,6 +10,7 @@
 
 ### Added and improved
 
+- Fixed-shape `map_values!` on owned tensors updates existing views without partially writing block results that fail numeric conversion. Added a repeatable Metal/macOS and Linux arm64/amd64 build harness.
 - Idiomatic Range literals such as `Tensor[0...6].step(2)`, shape-based `Tensor.build`, rank-one `slice` with positional arguments, and standard Ruby `sum`/`min`/`max` call forms alongside native axis reductions.
 - Opt-in `.to_tensor` conversion for Ruby numeric values and collections, including `1.step(10, 2).to_tensor`, with no global core-class patches.
 - Ruby-style constructors, range reads on vectors, explicit N-D indexing and gather, broadcasting, reductions and scans, mask comparisons and `where`, and integer `argmin`/`argmax`.

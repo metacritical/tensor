@@ -29,7 +29,7 @@ Other shape-preserving factories include `zeros`, `ones`, `full`, `eye`, `diagon
 
 ## Ruby iteration versus numeric operations
 
-`Tensor` includes `Enumerable`. `each` yields scalar values in flat logical row-major order, including from a noncontiguous view. `each_index` yields flat offsets, not coordinate tuples; `reverse_each` also iterates flat values. `size`/`length` count all elements, not just the outer dimension. `map` and `select` produce Ruby Arrays; `map_values` returns an independent Tensor of the same shape and dtype, casting the block result under native assignment rules. `last` reads flat values; `reverse` instead copies and reverses the *outer axis*.
+`Tensor` includes `Enumerable`. `each` yields scalar values in flat logical row-major order, including from a noncontiguous view. `each_index` yields flat offsets, not coordinate tuples; `reverse_each` also iterates flat values. `size`/`length` count all elements, not just the outer dimension. `map` and `select` produce Ruby Arrays; `map_values` returns an independent Tensor of the same shape and dtype, casting the block result under native assignment rules. For owned, unfrozen tensors, `map_values!` stages and casts the block results before writing them into the existing storage. It returns the receiver; any existing views see the updated values. Both mapping forms return sized enumerators without a block. `last` reads flat values; `reverse` instead copies and reverses the *outer axis*.
 
 ```ruby
 x = Tensor[[1, 2], [3, 4]]

@@ -636,6 +636,23 @@ static VALUE rb_tensor_initialize_copy(VALUE self, VALUE other) {
     return self;
 }
 
+// Publish a staged fixed-shape map without detaching existing views.
+static VALUE rb_tensor_replace_mapped_values(VALUE self, VALUE other) {
+    Matrix *destination = tensor_get(self);
+    tensor_check_writable(self, destination);
+    const Matrix *source = tensor_get(other);
+    if (destination->dtype != source->dtype || destination->rank != source->rank ||
+        (source->rank && memcmp(destination->dims, source->dims, source->rank * sizeof(size_t)) != 0)) {
+        rb_raise(rb_eArgError, "Tensor shape or dtype changed during map_values!");
+    }
+    if (destination->storage == source->storage) {
+        rb_raise(rb_eArgError, "Staged values must use independent storage");
+    }
+    tensor_clear_source_range(self);
+    tensor_copy_logical(destination, source);
+    return self;
+}
+
 Matrix *matrix_convert_dtype(const Matrix *input, DataType new_dtype) {
     size_t count = tensor_numel(input);
     if (input->dtype != new_dtype && (new_dtype == DTYPE_INT16 || new_dtype == DTYPE_INT8)) {
@@ -2562,6 +2579,7 @@ void Init_tensor_ext() {
     // Instance Methods
     rb_define_method(rb_tensor_class, "initialize", rb_matrix_initialize, -1);
     rb_define_private_method(rb_tensor_class, "initialize_copy", rb_tensor_initialize_copy, 1);
+    rb_define_private_method(rb_tensor_class, "replace_mapped_values!", rb_tensor_replace_mapped_values, 1);
     rb_define_method(rb_tensor_class, "multiply", rb_matrix_multiply, -1);
     rb_define_method(rb_tensor_class, "add", rb_tensor_add, 1);
     rb_define_method(rb_tensor_class, "subtract", rb_matrix_subtract, 1);

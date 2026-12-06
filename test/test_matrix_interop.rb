@@ -4,6 +4,16 @@ require "rbconfig"
 require "open3"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require_relative "../lib/tensor"
+require "tensor/conversions"
+
+# Refinements are lexical; `using` belongs in a module body, not inside tests.
+module TensorMatrixInteropRefined
+  using Tensor::Conversions
+
+  def self.convert(matrix, vector)
+    [matrix.to_tensor, vector.to_tensor(dtype: :float32)]
+  end
+end
 
 module TensorMatrixInterop
   module_function
@@ -129,6 +139,69 @@ module TensorMatrixInterop
     vector = Tensor.from_vector(::Vector[], dtype: "float32")
     assert_equal [0], vector.shape, "empty Vector shape"
     assert_equal ::Vector[], vector.to_vector, "empty Vector round-trip"
+  end
+
+  def test_refined_conversions_match_explicit_boundary
+    # Refinement is lexically activated in TensorMatrixInteropRefined above,
+    # leaving Matrix/Vector globally unchanged and exact arithmetic intact.
+    matrix = ::Matrix[[Rational(1, 3), 0], [0, 2]]
+    vector = ::Vector[Rational(1, 3), 2]
+    via_refinement, vector_tensor = TensorMatrixInteropRefined.convert(matrix, vector)
+    assert_equal "float64", via_refinement.dtype, "Matrix refined default dtype"
+    assert_equal "float32", vector_tensor.dtype, "Vector refined explicit dtype"
+    assert_equal Tensor.convert(matrix).to_a, via_refinement.to_a,
+                 "Matrix refined and direct convert agree"
+    assert_equal Tensor.from_vector(vector, dtype: :float32).to_a, vector_tensor.to_a,
+                 "Vector refined and explicit conversion agree"
+    assert_equal Rational(2, 3), matrix.determinant, "source Matrix remains exact"
+    assert_equal Rational(1, 3), vector[0], "source Vector remains exact"
+    via_refinement[0, 0] = 9.0
+    vector_tensor[0] = 9.0
+    assert_equal Rational(1, 3), matrix[0, 0], "refined Matrix conversion copies"
+    assert_equal Rational(1, 3), vector[0], "refined Vector conversion copies"
+    assert_equal "float64", Tensor.convert(vector).dtype, "Vector direct convert default dtype"
+    assert_raises(TypeError, "Matrix refined conversion rejects Complex") do
+      Tensor.convert(::Matrix[[Complex(1, 2)]])
+    end
+    assert_raises(TypeError, "Vector refined conversion rejects Complex") do
+      Tensor.convert(::Vector[Complex(1, 2)])
+    end
+  end
+
+  def test_empty_refined_matrix_vector_and_scalar_rank_errors
+    require "tensor/conversions"
+    [[0, 0], [0, 4], [2, 0]].each do |rows, columns|
+      source = ::Matrix.empty(rows, columns)
+      converted = Tensor.convert(source)
+      assert_equal "float64", converted.dtype, "empty Matrix default conversion dtype"
+      assert_equal [rows, columns], converted.shape, "empty Matrix direct conversion shape"
+      assert_equal source, converted.to_matrix, "empty Matrix direct conversion round-trip"
+    end
+    assert_equal [0], Tensor.convert(::Vector[]).shape, "empty Vector direct conversion shape"
+    assert_equal ::Vector[], Tensor.convert(::Vector[]).to_vector, "empty Vector direct round-trip"
+    assert_raises(ArgumentError, "scalar cannot convert to Matrix") { Tensor.scalar(3).to_matrix }
+    assert_raises(ArgumentError, "scalar cannot convert to Vector") { Tensor.scalar(3).to_vector }
+    assert_raises(ArgumentError, "rank-three tensor cannot convert to Vector") do
+      Tensor.zeros([1, 1, 1]).to_vector
+    end
+  end
+
+  def test_stdlib_precision_and_tensor_copy_boundaries
+    require "tensor/matrix"
+    exact = ::Matrix[[Rational(1, 10), 2**80]]
+    assert_equal Rational(1, 10), exact[0, 0], "exact rational before conversion"
+    assert_equal 2**80, exact[0, 1], "large Integer before conversion"
+    native = Tensor.from_matrix(exact, dtype: :float32)
+    assert_equal "float32", native.dtype, "explicit float32 conversion"
+    assert_equal Float, native[0, 0].class, "Rational now floating"
+    assert(native[0, 0] != exact[0, 0].to_f, "float32 rounds inexact Rational")
+    assert_equal Rational(1, 10), exact[0, 0], "source Rational remains exact"
+    assert_equal 2**80, exact[0, 1], "source large Integer remains exact"
+    output = native.to_matrix
+    assert_equal Float, output[0, 0].class, "back-conversion does not recover Rational"
+    assert_equal Rational(1, 10), exact[0, 0], "source still exact after round-trip"
+    native[0, 0] = 0
+    assert(output[0, 0] != native[0, 0], "back-converted Matrix independent of Tensor")
   end
 
   def test_require_orders_in_clean_processes

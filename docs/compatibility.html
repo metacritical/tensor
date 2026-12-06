@@ -1,18 +1,19 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ruby compatibility ledger — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1 id="ruby-collection-and-matrix-compatibility-audit">Ruby collection
-and Matrix compatibility audit</h1>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ruby compatibility ledger — TensorRB</title><link rel="icon" href="assets/favicon.svg"><link rel="stylesheet" href="assets/site.css"><script src="assets/site.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a><header class="wrap nav"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span> TensorRB</a><nav class="nav-links" aria-label="Primary navigation"><a href="index.html">Overview</a><a href="tutorials.html">Learn</a><a href="api.html">Ruby API</a><a href="numpy.html">NumPy migration</a><a href="c-api.html">C API</a></nav></header><main class="wrap longform" id="main"><h1 id="ruby-collection-and-matrix-compatibility">Ruby Collection and
+Matrix Compatibility</h1>
 <p>Scope: observed <strong>Ruby 3.4.8</strong>, bundled/separately
 installed <strong>matrix gem 0.4.3</strong>, and this checkout's
-<code>Tensor</code> extension and <code>lib/tensor/api.rb</code> as
-inspected in December 2026. Method inventories below use
+<code>Tensor</code> extension and <code>lib/tensor/api.rb</code> in the
+0.3.0 source. Method inventories below use
 <code>public_instance_methods(false)</code> and class-owned singleton
 methods, supplemented by source inspection of matrix 0.4.3
 (<code>matrix.rb</code>, notably <code>Matrix#*</code>,
 <code>Matrix#rank</code>, <code>Vector#*</code>). They describe
-families, <strong>not full behavioral parity</strong>. Optional
-<code>tensor/matrix</code>, <code>tensor/matrix_acceleration</code>,
-<code>tensor/grad</code>, and <code>tensor/npy</code> are distinct
-opt-ins. Native numerical precision, dtype, shape, backend and view
-restrictions still apply.</p>
+families, <strong>not full behavioral parity</strong>. See <a
+href="tensors-and-collections.html">Tensors and Ruby Collections</a> and
+<a href="integrations.html">Integrations and File Formats</a> for
+examples. Matrix, conversion, training, and file interfaces are opt-in.
+Native numerical precision, dtype, shape, backend and view restrictions
+still apply.</p>
 <h2 id="classification-key">Classification key</h2>
 <ul>
 <li><strong>Tensor supported</strong>: a native or Ruby Tensor method
@@ -54,14 +55,17 @@ inherited methods) in these families:</p>
 <td><strong>Supported:</strong> <code>Tensor.[]</code>,
 <code>.array</code>, <code>.scalar</code>, <code>.zeros</code>,
 <code>.ones</code>, <code>.full</code>, <code>.eye</code>,
-<code>.arange</code>, <code>#to_a</code>, bounded <code>#inspect</code>.
+<code>.build</code>, <code>#to_a</code>, bounded <code>#inspect</code>.
 <code>Tensor[[1,2]]</code> is shape <code>[1,2]</code>, while
 <code>Tensor[1,2]</code> is shape <code>[2]</code>;
 <code>Tensor.array([[1,2]])</code> is explicit. <code>to_a</code>
 returns nested arrays or a scalar and does not expose mutable tensor
 storage. <strong>Incompatible:</strong> no implicit <code>to_ary</code>,
 implicit heterogeneous tuple conversion, <code>pack</code>,
-<code>join</code>, or <code>to_h</code>; keep conversion explicit.</td>
+<code>join</code>, or <code>to_h</code>; keep conversion explicit.
+<code>Tensor.convert</code> and the scoped <code>to_tensor</code>
+refinement also accept finite numeric Ruby ranges and arithmetic
+sequences.</td>
 </tr>
 <tr>
 <td>Indexing/traversal</td>
@@ -70,18 +74,15 @@ implicit heterogeneous tuple conversion, <code>pack</code>,
 <code>values_at</code>, <code>slice</code>, <code>first</code>,
 <code>last</code>, <code>each</code>, <code>each_index</code>,
 <code>reverse_each</code>, <code>cycle</code></td>
-<td><strong>Supported, different:</strong>
-<code>Tensor#[]</code>/<code>#[]=</code> use one integer per axis,
-including negative indices; rank-zero <code>t[]</code>;
+<td><strong>Supported, different:</strong> rank-one <code>#[]</code> and
+positional <code>#slice</code> accept a scalar, Range, or start/length;
+subsequences are owned Tensor copies. Other ranks use complete integer
+coordinates (rank zero uses <code>t[]</code>).
 <code>#slice(axis:, start:, length:)</code> is a <strong>read-only
-shared view</strong>, not Array's positional/range slice;
-<code>#each</code> yields flat logical elements and returns an
-Enumerator without a block; <code>#first</code> and
-<code>#first(n)</code> come from Enumerable and are flat, not outer
-rows. <strong>Implement next:</strong> explicitly designed range/axis
-indexing and <code>#fetch</code>/<code>#at</code> only if their
-rank/shape behavior is specified. Avoid changing <code>#[]</code>
-silently to ambiguous row extraction.</td>
+shared view</strong>. <code>#each</code> yields flat logical elements;
+<code>#first</code>/<code>#last</code> are flat, not outer rows.
+<code>fetch</code> accepts rank-one indices or complete N-D coordinate
+Arrays.</td>
 </tr>
 <tr>
 <td>Shape/count/comparison</td>
@@ -118,14 +119,15 @@ dtype/shape/NaN/view semantics.</td>
 elements; native <code>#flatten</code> returns a rank-one
 <strong>independent Tensor copy</strong>, not an Array; native
 <code>#transpose</code> is rank-two matrix transpose copy, not
-Array-of-rows transpose. Native
-<code>#sum</code>/<code>#min</code>/<code>#max</code> are axis-aware
-numeric reductions (scalar results may unwrap), not Array's generic
-block/comparator semantics. <code>#mean</code> is Tensor-specific.
-<code>#permute</code> is an axis permutation view, not Array's
-enumeration of element orderings. <strong>Implement next:</strong>
-document any desired axis-aware map or <code>#take</code>; avoid
-pretending inherited Enumerable methods preserve tensor shape.</td>
+Array-of-rows transpose.
+<code>#sum</code>/<code>#min</code>/<code>#max</code> accept Ruby
+initial values, counts, and blocks where applicable; plain calls and
+keyword axis forms use native numerical reductions. <code>#mean</code>
+is Tensor-specific. <code>#permute</code> is an axis permutation view,
+not Array's enumeration of element orderings. <strong>Implement
+next:</strong> document any desired axis-aware map or
+<code>#take</code>; avoid pretending inherited Enumerable methods
+preserve tensor shape.</td>
 </tr>
 <tr>
 <td>In-place/structural changes</td>
@@ -141,12 +143,13 @@ pretending inherited Enumerable methods preserve tensor shape.</td>
 <code>sort_by!</code>, <code>keep_if</code></td>
 <td><strong>Intentional incompatibility:</strong> no variable-length
 operations on fixed-shape numeric Tensor. Writable owned tensors support
-<code>#[]=</code>, <code>#relu!</code>; frozen tensors and read-only
-views reject mutation. <code>#reshape</code>, <code>#flatten</code>,
-<code>#transpose</code> are copies, while
-<code>#permute</code>/<code>#slice</code> create read-only shared views.
-Do not silently make <code>Array#fill</code>/<code>#map!</code> aliases
-without deciding copy-on-write, dtype conversion and view rules.</td>
+<code>#[]=</code>, <code>#relu!</code>, and <code>#map_values!</code>;
+frozen tensors and read-only views reject mutation.
+<code>#reshape</code>, <code>#flatten</code>, <code>#transpose</code>
+are copies, while <code>#permute</code>/<code>#slice</code> create
+read-only shared views. Do not silently make
+<code>Array#fill</code>/<code>#map!</code> aliases without deciding
+copy-on-write, dtype conversion and view rules.</td>
 </tr>
 <tr>
 <td>Array-specific arithmetic/sets</td>
@@ -162,8 +165,8 @@ decisions</h3>
 <li>Keep <code>#[]</code> scalar-at-complete-coordinate,
 <code>#each</code> logical flat enumeration, and <code>#first(n)</code>
 Enumerable flat selection; explicitly document that <code>#first</code>
-is a scalar (or nil on empty), not a row. Reserve range indexing for a
-separately designed shape-preserving API.</li>
+is a scalar (or nil on empty), not a row. Rank-one positional slices are
+writable copies; N-D axis slices are explicitly read-only views.</li>
 <li>Keep <code>#size</code>/<code>#length</code> as total element count,
 with <code>#shape[0]</code> for the outer axis length. Do not call
 Tensor a drop-in Array.</li>
@@ -217,7 +220,8 @@ Numeric/Integer/Rational/Complex semantics. Matrix source confirms
 product; <code>Vector#*</code> handles scalar or Matrix, not a second
 Vector. <strong>Tensor supported differently:</strong>
 <code>Tensor#*</code> is elementwise broadcast;
-<code>#matmul</code>/<code>#multiply</code> are rank-two matrix product;
+<code>#matmul</code>/<code>#multiply</code> are matrix products (CPU
+supports broadcast leading axes; Metal and ANE require rank two);
 <code>#det</code>/<code>#inverse</code>/<code>#solve</code>/<code>#cholesky</code>/<code>#qr</code>/<code>#svd</code>
 are limited native numerical functions, not drop-in stdlib equivalents.
 <code>Tensor#hadamard</code> is explicit elementwise product.
@@ -237,10 +241,8 @@ shapes/dtypes/backends rather than shadowing every stdlib method.</td>
 behavior. Tensor indexed elements are scalars; Tensor <code>row</code>
 is rank-two only and returns an Array, whereas Matrix <code>row</code>
 returns a Vector. Tensor iteration is flat numeric. A Tensor view has
-separate read-only restrictions, not Matrix's mutation rules.
-<strong>Implement next:</strong> explicit <code>column</code> and
-row/column Tensor-copy accessors if needed; do not blur result
-types.</td>
+separate read-only restrictions, not Matrix's mutation rules. Tensor
+<code>column</code> also returns an Array, not a Vector.</td>
 </tr>
 <tr>
 <td>Structural predicates/transforms</td>
@@ -307,12 +309,14 @@ finite/nonfinite and device behavior independently; neither this
 inventory nor the current suite proves full Array/Matrix/NumPy
 conformance.</li>
 </ol>
-<h2 id="n-d-compatibility-additions-after-this-audit">N-D compatibility
-additions after this audit</h2>
+<h2 id="n-d-operations-and-collection-helpers">N-D operations and
+collection helpers</h2>
 <p><code>fetch</code>, <code>dig</code>, rank-one
 <code>values_at</code>, <code>each_index</code>,
-<code>reverse_each</code>, <code>reverse</code>, and
-<code>map_values</code> are implemented and tested. Fetch requires a
+<code>reverse_each</code>, <code>reverse</code>, <code>map_values</code>
+and <code>map_values!</code> are implemented and tested. The mutating
+form preserves shape and dtype, rejects frozen tensors and views, and
+leaves existing views attached to the changed storage. Fetch requires a
 complete coordinate for ranks other than one. <code>reverse</code> uses
 the outer axis; <code>reverse_each</code> traverses flat scalars. Matrix
 helpers now include <code>column</code>, <code>diagonal</code>,
@@ -437,8 +441,8 @@ index, Range, or start/length (slices return Tensor copies); higher
 ranks still require complete coordinates; <code>#at</code>,
 <code>#last</code>, and <code>#fetch_values</code> are available;
 <code>#fetch</code> accepts an explicit coordinate array too;
-<code>#flatten</code> returns Tensor;
-<code>#sum</code>/<code>#min</code>/<code>#max</code> are numeric
+<code>#flatten</code> returns Tensor; plain and axis
+<code>#sum</code>/<code>#min</code>/<code>#max</code> calls are numeric
 reductions; <code>#length</code>/<code>#size</code> match Array's length
 only at rank one; tensor dtypes/casting and error classes differ. For
 rank &gt; 1, <code>#fetch([coordinates], fallback)</code> and
@@ -452,16 +456,17 @@ Tensor <code>#*</code> multiplies elementwise (Array repeats or joins),
 <code>#+</code>/<code>#-</code> are broadcast numeric operations (Array
 concatenates/subtracts elements), <code>#slice</code> returns a
 read-only N-D view with keyword arguments (Array slices by index/range;
-Tensor rank-one <code>#[]</code> provides copies),
-<code>#transpose</code> is rank-two matrix transpose (Array swaps
-rectangular nested arrays), and <code>#size</code>/<code>#length</code>
-count <em>all</em> tensor elements. <code>#[]=</code> writes numeric
-cells of owned storage, not structural replacement or resizing.
-Inherited <code>==</code>, <code>&lt;=&gt;</code>, <code>eql?</code>,
-and <code>hash</code> do not implement Array's structural comparison;
-inherited Enumerable <code>to_h</code>, <code>compact</code>,
-<code>sort</code>, <code>zip</code>, <code>minmax</code> etc. should be
-checked by their own contracts, not counted as Array parity.</p>
+Tensor rank-one positional <code>#[]</code> and <code>#slice</code>
+provide copies), <code>#transpose</code> is rank-two matrix transpose
+(Array swaps rectangular nested arrays), and
+<code>#size</code>/<code>#length</code> count <em>all</em> tensor
+elements. <code>#[]=</code> writes numeric cells of owned storage, not
+structural replacement or resizing. Inherited <code>==</code>,
+<code>&lt;=&gt;</code>, <code>eql?</code>, and <code>hash</code> do not
+implement Array's structural comparison; inherited Enumerable
+<code>to_h</code>, <code>compact</code>, <code>sort</code>,
+<code>zip</code>, <code>minmax</code> etc. should be checked by their
+own contracts, not counted as Array parity.</p>
 <h3 id="matrix-all-94-owned-instance-names">Matrix: all 94 owned
 instance names</h3>
 <p><code>*</code>, <code>**</code>, <code>+</code>, <code>+@</code>,

@@ -158,6 +158,23 @@ class Tensor
     result
   end
 
+  # Map numbers into a same-shape, same-dtype staging Tensor before committing
+  # any updates. The native commit copies into existing storage (rather than
+  # replacing it), so existing shared views observe the committed values and
+  # Range-backed #step loses its now-stale source metadata. A block that itself
+  # mutates this receiver is outside the all-or-nothing guarantee; the native
+  # commit rechecks writable storage, shape, and dtype after callbacks.
+  # Deliberately not an alias of Array#map!: fixed-shape native casting applies.
+  def map_values!
+    return enum_for(:map_values!) { size } unless block_given?
+    raise FrozenError, "can't modify frozen Tensor" if frozen?
+    raise FrozenError, "Tensor view is read-only; use dup for writable storage" if view?
+
+    staged = map_values { |value| yield(value) }
+    replace_mapped_values!(staged)
+    self
+  end
+
   # Reverse the outermost axis, preserving all trailing axes and dtype. This
   # returns an independent dense Tensor, including for noncontiguous views.
   # Rank-zero tensors have no outer axis and are copied unchanged.

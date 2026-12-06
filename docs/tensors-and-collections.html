@@ -52,7 +52,11 @@ flat values. <code>size</code>/<code>length</code> count all elements,
 not just the outer dimension. <code>map</code> and <code>select</code>
 produce Ruby Arrays; <code>map_values</code> returns an independent
 Tensor of the same shape and dtype, casting the block result under
-native assignment rules. <code>last</code> reads flat values;
+native assignment rules. For owned, unfrozen tensors,
+<code>map_values!</code> stages and casts the block results before
+writing them into the existing storage. It returns the receiver; any
+existing views see the updated values. Both mapping forms return sized
+enumerators without a block. <code>last</code> reads flat values;
 <code>reverse</code> instead copies and reverses the <em>outer
 axis</em>.</p>
 <pre class="ruby"><code>x = Tensor[[1, 2], [3, 4]]

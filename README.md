@@ -344,6 +344,16 @@ Run `OMP_NUM_THREADS=1 ruby -I. benchmark/matmul.rb` to measure synchronized end
 
 The CRuby extension is not currently compatible with standalone Spinel builds. The installed compiler handled a pure Ruby source smoke test but could not load `tensor_ext`. Compiling Ruby code does not accelerate already-native kernels automatically.
 
+## Verify another build target
+
+```sh
+bash scripts/check-target.sh macos       # Requires real Metal hardware
+bash scripts/check-target.sh linux/arm64 # Portable CPU in a Linux container
+bash scripts/check-target.sh linux/amd64 # Portable CPU; emulated on Apple Silicon
+```
+
+Run these from a source checkout. Set `RUBY=/path/to/ruby` to select the macOS MRI, or `CONTAINER_ENGINE=podman` to select a compatible Linux container runtime. Linux uses the target image's Ruby and compiler (`TENSOR_RUBY_IMAGE` overrides the default `ruby:3.4`). The checkout is read-only in the container and each run builds in a fresh scratch directory. These checks don't validate NVIDIA GPU execution. See [backend and target notes](docs/backend_notes.md) for the hardware test requirements.
+
 ## Build Requirements
 
 - Ruby with development headers (e.g., via `rbenv`/`rvm` and `ruby-build`).

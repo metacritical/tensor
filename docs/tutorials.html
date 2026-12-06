@@ -55,7 +55,11 @@ values.first(2)                          # =&gt; [1.0, 2.0]
 values.sum { |n| n * n }                 # =&gt; 30.0
 Tensor[1, 2, 3].slice(1..2).to_a          # =&gt; [2.0, 3.0]
 values.to_a.flatten.map { |n| n.to_i }   # =&gt; [1, 2, 3, 4]
-Tensor.array([1, 2, 3]).to_a             # =&gt; [1.0, 2.0, 3.0]</code></pre></div></section>
+Tensor.array([1, 2, 3]).to_a             # =&gt; [1.0, 2.0, 3.0]
+
+row = values.select_axis(0)             # Read-only view of the first row
+values.map_values! { |n| n * 10 }       # Updates values without changing shape
+row.to_a                                # =&gt; [10.0, 20.0]</code></pre></div></section>
 <section class="api-group" id="least-squares"><span class="tag">06 / applied math</span><h2>Fit a line with linear algebra.</h2><p class="muted">A tiny dataset follows <code>y = 1 + 2x</code>. Add an intercept column, form the normal equations, and solve. This is an instructional toy; normal equations can magnify conditioning errors. For real data, favor a validated QR-based least-squares procedure when available rather than this shortcut.</p><div class="snippet"><pre><code class="language-ruby">require "tensor"
 
 x = Tensor.array([[1, 0], [1, 1], [1, 2]], dtype: :float64)

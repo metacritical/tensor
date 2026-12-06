@@ -57,6 +57,9 @@ tutorial_check(30.0, values.sum { |value| value * value }, "Enumerable sum block
 tutorial_check([2.0, 3.0], Tensor[1, 2, 3].slice(1..2).to_a, "vector Range slice")
 tutorial_check([1, 2, 3, 4], values.to_a.flatten.map(&:to_i), "nested Ruby array")
 tutorial_check([1.0, 2.0, 3.0], Tensor.array([1, 2, 3]).to_a, "array vector")
+row_view = values.select_axis(0)
+values.map_values! { |n| n * 10 }
+tutorial_check([10.0, 20.0], row_view.to_a, "existing row view sees mapped values")
 
 # 06: intentionally tiny and well-conditioned linear regression example.
 x = Tensor.array([[1, 0], [1, 1], [1, 2]], dtype: :float64)
@@ -110,4 +113,4 @@ samples = Tensor.random(4_000, seed: 17, dtype: :float64)
 estimate = samples.count { |value| value < 0.25 }.fdiv(samples.size)
 tutorial_check(true, (0.22..0.28).cover?(estimate), "seeded estimate")
 
-puts "All twelve TensorRB tutorial chapters passed."
+puts "TensorRB tutorial assertions passed."
